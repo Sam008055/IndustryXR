@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cccbfe58bf0809d4db343cd61b401eb6, type: 3}
+  m_Name: Aluminium
+  m_EditorClassIdentifier: 
+  materialId: aluminium
+  displayName: Aluminium
+  thicknessMm: 1.2
+  recommendedGripMin: 0.22
+  recommendedGripMax: 0.4
+  recommendedRpmMin: 20
+  recommendedRpmMax: 45
+  maximumRpm: 60
+  feedScale: 1.05
+  notes: Lower simulated grip range; excessive pressure may mark the sheet.

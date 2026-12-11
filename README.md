@@ -25,9 +25,9 @@ An interactive **Unity XR (Meta Quest / OpenXR + Desktop)** industrial digital-t
   - Built on **Unity `6000.6.8f1`**, **OpenXR (`1.18.0`)**, **XR Interaction Toolkit (`3.6.1`)**, **XR Hands (`1.9.0`)**, and **Meta XR SDK Core (`205.0.0`)**.
   - Headset-independent hand-input bridges (`HandInteractionBridge`, `QuestHandInteractionDriver`) supporting thumb+index pinch interactions, controller thumbsticks, and desktop mouse/keyboard inspection.
 
-- **Live Telemetry AI Voice & Text Assistant (`GroqAssistantController`, `QuestVoiceInput`)**
-  - Captures voice via microphone (`16 kHz` WAV) on Quest or desktop, injects a structured live machine-state snapshot (`MachineStateRegistry`), and communicates with a Cloudflare Worker proxy (`https://twinsight-groq-proxy.vrsimsheet.workers.dev`) so API keys are never stored in Unity or the APK.
-  - Includes a world-space / desktop assistant UI with text input (`ASK`) and text-to-speech (`QuestTextToSpeech`).
+- **Live Telemetry AI Voice & Text Assistant (Agnes AI · `agnes-3.0-flash`)**
+  - Powered by **Agnes AI (`agnes-3.0-flash`)** through a Cloudflare Worker proxy so API keys are never stored in Unity or the APK.
+  - Captures voice via microphone (`16 kHz` WAV) on Quest or desktop (`QuestVoiceInput`), injects a structured live machine-state snapshot (`MachineStateRegistry`), and delivers answers through a world-space / desktop assistant UI with text input (`ASK`) and text-to-speech (`QuestTextToSpeech`).
 
 ---
 
@@ -80,7 +80,7 @@ Assets/
 │   ├── Materials/        # Machine, snap-zone, and environment materials
 │   ├── Models/           # Bulankotron FBX model
 │   ├── Prefabs/          # BulankotronInteractive prefab
-│   ├── Runtime/          # Simulation, fault controller, XR/hand bridges, voice & Groq AI assistant
+│   ├── Runtime/          # Simulation, fault controller, XR/hand bridges, voice & Agnes AI assistant
 │   └── Scenes/           # BulankotronLab.unity
 ├── XR/                   # OpenXR & XR General Settings
 ├── XRI/                  # XR Interaction Toolkit settings

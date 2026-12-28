@@ -7,6 +7,12 @@ android {
     namespace 'com.DefaultCompany.vrsimV1.twinwrightlib'
     compileSdk 34
 
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+        }
+    }
+
     defaultConfig {
         minSdk 32
     }

@@ -54,3 +54,6 @@ sysinfo.txt
 *.zip
 *.zip.meta
 crashlytics-build.properties
+
+# Android library local Gradle cache
+Assets/Plugins/Android/TwinSightQuest.androidlib/.gradle/

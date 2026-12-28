@@ -740,3 +740,37 @@ test('[MOCKED] focus clears when a turn returns focus null (clarification) so Sh
     assert.equal(t3.json.turnId !== null, true);
   });
 });
+
+test('[MOCKED] instructor answers general machine questions cleanly when fault is none', async () => {
+  const transport = async () => mockResponse(JSON.stringify({
+    kind: 'explain',
+    text: 'This machine straightens and feeds metal sheet through driven rollers in the simulation.',
+    factIds: ['machine.overview'],
+    focus: null,
+  }));
+  await withMockGateway({ transport }, async (port) => {
+    const res = await httpReq(port, 'POST', '/assistant', {
+      schemaVersion: 2,
+      sessionId: 's-idle',
+      faultInstanceId: 'general-qa',
+      mode: 'instructor',
+      requestId: 'idle-1',
+      stateRevision: 0,
+      guideVersion: 'v1',
+      question: 'Can you tell me why this machine is used?',
+      machineState: {
+        fault: 'none',
+        rpm: 0,
+        motorRpm: 0,
+        drivenRpm: 0,
+        stopRequested: true,
+        isolated: true,
+        zeroSpeedVerified: true,
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.origin, 'live_agnes');
+    assert.equal(res.json.status, 'EXPLAIN');
+    assert.equal(res.json.deterministicCue, 'READY');
+  });
+});

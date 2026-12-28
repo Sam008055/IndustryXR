@@ -32,8 +32,10 @@
 
 const http = require("http");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const { createFirebaseStore } = require("./firebase-store.cjs");
 
 const DEFAULT_PORT = Number(process.env.PORT || 8787);
 const DEFAULT_TRANSCRIBE_UPSTREAM_URL = "https://twinsight-groq-proxy.vrsimsheet.workers.dev/transcribe";
@@ -217,7 +219,7 @@ function eventFingerprint(evt) {
   return crypto.createHash("sha256").update(stableJson(core)).digest("hex");
 }
 
-function makeGatewayServer(options = {}) {
+function makeRequestHandler(options = {}) {
   let coachMod = null;
   let statusMod = null;
   let instructorMod = null;
@@ -235,7 +237,8 @@ function makeGatewayServer(options = {}) {
     return { coach: coachMod, status: statusMod, instructor: instructorMod };
   }
 
-  const dataDir = path.resolve(options.dataDir || process.env.IXR_DATA_DIR || __dirname);
+  const defaultDataDir = process.env.VERCEL ? path.join(os.tmpdir(), "ixr-gateway") : __dirname;
+  const dataDir = path.resolve(options.dataDir || process.env.IXR_DATA_DIR || defaultDataDir);
   const sessionsDir = path.join(dataDir, "sessions");
   const reportPath = options.reportPath || path.join(__dirname, "report.html");
   const cssPath = options.cssPath || path.join(__dirname, "report.css");
@@ -271,6 +274,12 @@ function makeGatewayServer(options = {}) {
   const maxSnapshotAgeMs = Number.isFinite(options.maxSnapshotAgeMs) ? options.maxSnapshotAgeMs : DEFAULT_MAX_SNAPSHOT_AGE_MS;
   const transport = options.transport || fetch;
   const pause = options.pause || undefined;
+  const firebaseStore = createFirebaseStore({
+    databaseUrl: options.firebaseDatabaseUrl,
+    authToken: options.firebaseAuthToken,
+    transport,
+  });
+  const dirtySessions = new Set();
 
   const rawLimit = options.timeLimitSec !== undefined ? options.timeLimitSec : process.env.IXR_TIME_LIMIT_SEC;
   const defaultTimeLimitSec =
@@ -344,6 +353,64 @@ function makeGatewayServer(options = {}) {
     }
   }
 
+  async function syncFromFirebase(status) {
+    if (!firebaseStore.enabled) return;
+    try {
+      const remote = await firebaseStore.loadAll();
+      if (!remote) return;
+      if (remote.sessions && typeof remote.sessions === "object") {
+        for (const [id, entry] of Object.entries(remote.sessions)) {
+          if (!status.isValidId(id) || !entry || !Array.isArray(entry.events)) continue;
+          const events = entry.events;
+          const fps = new Map();
+          for (const evt of events) {
+            if (evt && evt.eventId) fps.set((evt.sessionId || id) + "::" + evt.eventId, eventFingerprint(evt));
+          }
+          store.set(id, {
+            events,
+            eventFingerprints: fps,
+            updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : new Date().toISOString(),
+            meta: deriveSessionMeta(events),
+          });
+          const m = /^IXR-2026-(\d+)$/.exec(id);
+          if (m) sessionCounter = Math.max(sessionCounter, Number(m[1]));
+        }
+      }
+      if (remote.meta && typeof remote.meta === "object") {
+        if (typeof remote.meta.activeSessionId === "string" && status.isValidId(remote.meta.activeSessionId)) {
+          activeSessionId = remote.meta.activeSessionId;
+        }
+        if (typeof remote.meta.adversarialMode === "boolean") {
+          adversarialMode = remote.meta.adversarialMode;
+        }
+      }
+    } catch (err) {
+      console.error("[gateway] firebase sync warning:", err.message);
+    }
+  }
+
+  async function flushDirtyToFirebase() {
+    if (!firebaseStore.enabled) return;
+    const ids = [...dirtySessions];
+    dirtySessions.clear();
+    for (const sid of ids) {
+      const rec = store.get(sid);
+      if (!rec) continue;
+      try {
+        await firebaseStore.saveSession(sid, rec);
+      } catch (err) {
+        console.error("[gateway] firebase saveSession warning:", err.message);
+      }
+    }
+    if (ids.length > 0 && activeSessionId) {
+      try {
+        await firebaseStore.saveMeta({ activeSessionId });
+      } catch (err) {
+        console.error("[gateway] firebase saveMeta warning:", err.message);
+      }
+    }
+  }
+
   function deriveSessionMeta(events) {
     let activeFaultInstanceId = null;
     let activeFaultId = null;
@@ -407,6 +474,7 @@ function makeGatewayServer(options = {}) {
         fs.appendFileSync(filePath, JSON.stringify(evt) + "\n", "utf8");
         rec.events.push(evt);
         rec.updatedAt = new Date().toISOString();
+        dirtySessions.add(evt.sessionId);
         return { status: "conflict", record: rec };
       }
       rec.eventFingerprints.set(dedupKey, fp);
@@ -416,6 +484,7 @@ function makeGatewayServer(options = {}) {
     fs.appendFileSync(filePath, JSON.stringify(evt) + "\n", "utf8");
     rec.events.push(evt);
     rec.updatedAt = new Date().toISOString();
+    dirtySessions.add(evt.sessionId);
     const prevFaultInst = rec.meta.activeFaultInstanceId;
     rec.meta = deriveSessionMeta(rec.events);
     if (instructorStore) {
@@ -682,6 +751,50 @@ function makeGatewayServer(options = {}) {
         jamEngaged: typeof ms.jamEngaged === "boolean" ? ms.jamEngaged : null,
         beltSlipping: typeof ms.beltSlipping === "boolean" ? ms.beltSlipping : null,
         feedObserved: typeof ms.feedMoving === "boolean" ? ms.feedMoving : null,
+        stateRevision: reqCtx.stateRevision,
+        capturedAt: reqCtx.capturedAt,
+      };
+    } else if (
+      ms &&
+      typeof ms === "object" &&
+      !Array.isArray(ms) &&
+      (ms.fault === "none" || ms.fault === "" || ms.fault === null) &&
+      typeof ms.stopRequested === "boolean" &&
+      typeof ms.isolated === "boolean"
+    ) {
+      const missingRpm = ms.rpmMissing === true || (!Number.isFinite(ms.motorRpm) && !Number.isFinite(ms.rpm));
+      const rawRpm = missingRpm
+        ? null
+        : (Number.isFinite(ms.motorRpm) && ms.motorRpm >= 0 ? ms.motorRpm : (Number.isFinite(ms.rpm) && ms.rpm >= 0 ? ms.rpm : null));
+      if (!missingRpm && rawRpm === null) {
+        return {
+          statusCode: 200,
+          body: instructor.makeInstructorEnvelope({
+            reqCtx,
+            origin: "local_checker",
+            validation: "held",
+            status: "HOLD",
+            reason: "refresh_state",
+            kind: "clarify",
+            text: "Snapshot RPM is negative or invalid. Refresh machine state before asking.",
+            deterministic: instructor.deterministicStatusFor(null),
+          }),
+        };
+      }
+      snapshot = {
+        fault: "none",
+        faultId: null,
+        rpm: rawRpm,
+        rawRpm,
+        motorRpm: rawRpm,
+        drivenRpm: Number.isFinite(ms.drivenRpm) && ms.drivenRpm >= 0 ? ms.drivenRpm : null,
+        jamEngaged: false,
+        beltSlipping: false,
+        feedObserved: typeof ms.feedMoving === "boolean" ? ms.feedMoving : null,
+        rpmMissing: missingRpm,
+        stopRequested: ms.stopRequested,
+        isolated: ms.isolated,
+        zeroSpeedVerified: !missingRpm && rawRpm >= 0 && rawRpm < 1,
         stateRevision: reqCtx.stateRevision,
         capturedAt: reqCtx.capturedAt,
       };
@@ -1587,7 +1700,7 @@ function makeGatewayServer(options = {}) {
     };
   }
 
-  const server = http.createServer(async (req, res) => {
+  return async function handleRequest(req, res) {
     const parsedUrl = new URL(req.url || "/", "http://localhost");
     const pathname = parsedUrl.pathname;
 
@@ -1604,8 +1717,9 @@ function makeGatewayServer(options = {}) {
     try {
       const { coach, status, instructor } = await loadModules();
       loadExistingSessions(status);
+      await syncFromFirebase(status);
 
-      if (req.method === "GET" && pathname === "/api/health") {
+      if (req.method === "GET" && (pathname === "/api/health" || pathname === "/health")) {
         const activeMeta = activeSessionId && store.has(activeSessionId) ? store.get(activeSessionId).meta : null;
         sendJson(res, 200, {
           ok: true,
@@ -1617,6 +1731,8 @@ function makeGatewayServer(options = {}) {
           parserVersion: parserMode,
           timeLimitSec: defaultTimeLimitSec,
           agnesConfigured: Boolean(getAgnesKey()),
+          firebaseConfigured: firebaseStore.enabled,
+          storageMode: firebaseStore.enabled ? "firebase_rtdb" : (process.env.VERCEL ? "ephemeral_tmp" : "local_jsonl"),
           model: getAgnesModel() || coach.DEFAULT_AGNES_MODEL,
           requestedModel: getAgnesModel() || coach.DEFAULT_AGNES_MODEL,
           baseUrl: agnesBaseUrl,
@@ -1683,6 +1799,7 @@ function makeGatewayServer(options = {}) {
         const rec = lastSid ? store.get(lastSid) : null;
         const reduced = rec ? reduceRecord(lastSid, rec, status, false) : null;
         if (reduced) writeLatestSummarySnapshot(reduced);
+        await flushDirtyToFirebase();
         sendJson(res, conflicts.length > 0 ? 409 : 200, {
           ok: conflicts.length === 0,
           session_id: lastSid,
@@ -1799,6 +1916,9 @@ function makeGatewayServer(options = {}) {
         }
         adversarialMode = !adversarialMode;
         console.log("[challenge] mode =", adversarialMode ? "ON" : "OFF");
+        if (firebaseStore.enabled) {
+          try { await firebaseStore.saveMeta({ adversarialMode }); } catch (err) { console.error("[gateway] firebase meta warning:", err.message); }
+        }
         sendJson(res, 200, { ok: true, adversarial_mode: adversarialMode });
         return;
       }
@@ -1851,6 +1971,7 @@ function makeGatewayServer(options = {}) {
           }, status);
         }
         sendJson(res, ack.ok ? 200 : 409, ack);
+        await flushDirtyToFirebase();
         return;
       }
 
@@ -1875,6 +1996,7 @@ function makeGatewayServer(options = {}) {
           body.schemaVersion === 2
             ? await handleAssistantV2(body, coach, status, instructor)
             : await handleAssistantLegacy(body, coach, status);
+        await flushDirtyToFirebase();
         sendJson(res, out.statusCode, out.body);
         return;
       }
@@ -1993,9 +2115,11 @@ function makeGatewayServer(options = {}) {
       if (code >= 500) console.error("[gateway] request failed:", err.message);
       sendJson(res, code, { ok: false, error: String(err.message || err) });
     }
-  });
+  };
+}
 
-  return server;
+function makeGatewayServer(options = {}) {
+  return http.createServer(makeRequestHandler(options));
 }
 
 if (require.main === module) {
@@ -2037,4 +2161,4 @@ if (require.main === module) {
   process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-module.exports = { makeGatewayServer, scriptedChallengePayload, detectLegacyFaultId };
+module.exports = { makeGatewayServer, makeRequestHandler, scriptedChallengePayload, detectLegacyFaultId };

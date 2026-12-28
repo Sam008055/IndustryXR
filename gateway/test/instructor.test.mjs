@@ -774,3 +774,77 @@ test('[MOCKED] instructor answers general machine questions cleanly when fault i
     assert.equal(res.json.deterministicCue, 'READY');
   });
 });
+
+test('[MOCKED] instructor validates multilingual Hindi/Hinglish reply cleanly', async () => {
+  const transport = async () => mockResponse(JSON.stringify({
+    kind: 'explain',
+    text: 'Is simulation mein power abhi ON hai aur motor 60 RPM par ghoom rahi hai. Pehle STOP button dabayein.',
+    factIds: ['current.power', 'current.motorRpm', 'guide.SIM1'],
+    focus: 'stop_control',
+  }));
+  await withMockGateway({ transport }, async (port) => {
+    const res = await httpReq(port, 'POST', '/assistant', {
+      schemaVersion: 2,
+      sessionId: 's-multi-1',
+      faultInstanceId: 'f-multi-1',
+      mode: 'instructor',
+      requestId: 'multi-1',
+      stateRevision: 1,
+      guideVersion: 'v1',
+      question: 'Machine kaise rokein?',
+      machineState: {
+        fault: 'jam',
+        rpm: 60,
+        motorRpm: 60,
+        stopRequested: false,
+        isolated: false,
+        zeroSpeedVerified: false,
+      },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.json.origin, 'live_agnes');
+    assert.equal(res.json.status, 'EXPLAIN');
+    assert.match(res.json.text, /60 RPM/);
+  });
+});
+
+test('[MOCKED] general-qa never gets locked out across app restarts with lower stateRevision', async () => {
+  const transport = async () => mockResponse(JSON.stringify({
+    kind: 'explain',
+    text: 'This machine straightens metal sheets in this simulation.',
+    factIds: ['machine.overview'],
+    focus: null,
+  }));
+  await withMockGateway({ transport }, async (port) => {
+    const first = await httpReq(port, 'POST', '/assistant', {
+      schemaVersion: 2,
+      sessionId: 'general-qa',
+      faultInstanceId: 'general-qa',
+      mode: 'instructor',
+      requestId: 'g-high',
+      stateRevision: 5,
+      guideVersion: 'v1',
+      question: 'What is this machine?',
+      machineState: { fault: 'none', rpm: 0, motorRpm: 0, stopRequested: true, isolated: false, zeroSpeedVerified: true },
+    });
+    assert.equal(first.status, 200);
+    assert.equal(first.json.status, 'EXPLAIN');
+
+    // Simulated new app launch starting back at stateRevision 0 on general-qa
+    const relaunch = await httpReq(port, 'POST', '/assistant', {
+      schemaVersion: 2,
+      sessionId: 'general-qa',
+      faultInstanceId: 'general-qa',
+      mode: 'instructor',
+      requestId: 'g-zero',
+      stateRevision: 0,
+      guideVersion: 'v1',
+      question: 'Why has the sheet stopped?',
+      machineState: { fault: 'none', rpm: 0, motorRpm: 0, stopRequested: true, isolated: false, zeroSpeedVerified: true },
+    });
+    assert.equal(relaunch.status, 200);
+    assert.equal(relaunch.json.origin, 'live_agnes');
+    assert.equal(relaunch.json.status, 'EXPLAIN');
+    assert.notEqual(relaunch.json.validation, 'expired');
+  });
+});

@@ -17,10 +17,12 @@
  *   POST /api/instructor/reset   <- resets short-term instructor conversation memory
  *   POST /transcribe             <- binary multipart proxy to configured Cloudflare
  *                                   Worker (Groq Whisper STT); 501 only when disabled
+ *   POST /tts                    <- Sarvam AI Bulbul v3 TTS + /text-lid auto-language
  *
  * Run:  node server.js            (port 8787 by default, override with PORT)
  * Env:  PORT, ADVERSARIAL (0/1), AGNES_API_KEY, AGNES_MODEL, AGNES_BASE_URL,
  *       TRANSCRIBE_ENABLED (1/0), TRANSCRIBE_UPSTREAM_URL, TRANSCRIBE_AUTH_TOKEN,
+ *       SARVAM_API_KEY, SARVAM_TTS_ENABLED (1/0), SARVAM_TTS_MODEL, SARVAM_TTS_SPEAKER,
  *       IXR_TIME_LIMIT_SEC, IXR_BUILD_ID, IXR_ADMIN_TOKEN, IXR_DATA_DIR
  *
  * Note: Unused AGNES_PROXY_URL from Round 2 remains removed for /assistant.
@@ -39,12 +41,26 @@ const { createFirebaseStore } = require("./firebase-store.cjs");
 
 const DEFAULT_PORT = Number(process.env.PORT || 8787);
 const DEFAULT_TRANSCRIBE_UPSTREAM_URL = "https://twinsight-groq-proxy.vrsimsheet.workers.dev/transcribe";
+const DEFAULT_SARVAM_BASE_URL = "https://api.sarvam.ai";
+const DEFAULT_SARVAM_TTS_MODEL = "bulbul:v3";
+const DEFAULT_SARVAM_TTS_SPEAKER = "shubh";
+const DEFAULT_SARVAM_TTS_LANG = "en-IN";
+const DEFAULT_SARVAM_STT_MODEL = "saaras:v4";
+const DEFAULT_SARVAM_STT_MODE = "transcribe";
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const TRANSCRIBE_TIMEOUT_MS = 15000;
+const SARVAM_LID_TIMEOUT_MS = 5000;
+const SARVAM_TTS_TIMEOUT_MS = 15000;
+const MAX_TTS_TEXT_LEN = 2400;
 const MAX_QUESTION_LEN = 500;
 const MAX_REQUEST_ID_LEN = 64;
 const DEFAULT_MAX_SNAPSHOT_AGE_MS = 120000;
+
+const SARVAM_SUPPORTED_LANGS = new Set([
+  "en-IN", "hi-IN", "bn-IN", "ta-IN", "te-IN",
+  "kn-IN", "ml-IN", "mr-IN", "gu-IN", "pa-IN", "od-IN",
+]);
 
 const FAULT_ID_MAP = Object.freeze({
   FAULT_1_CABLE: "cable",
@@ -180,6 +196,60 @@ function sendStatic(res, status, contentType, body) {
   res.end(body);
 }
 
+function sendAudio(res, status, wavBuffer, extraHeaders = {}) {
+  res.writeHead(status, {
+    "Content-Type": "audio/wav",
+    "Content-Length": String(wavBuffer.length),
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Admin-Token",
+    "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+    "Access-Control-Expose-Headers": "X-Sarvam-Language, X-Sarvam-Speaker, X-Sarvam-Model",
+    "Cache-Control": "no-store",
+    ...extraHeaders,
+  });
+  res.end(wavBuffer);
+}
+
+function detectScriptLanguageCode(text, fallback = DEFAULT_SARVAM_TTS_LANG) {
+  const s = String(text || "");
+  if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
+  if (/[\u0980-\u09FF]/.test(s)) return "bn-IN";
+  if (/[\u0A00-\u0A7F]/.test(s)) return "pa-IN";
+  if (/[\u0A80-\u0AFF]/.test(s)) return "gu-IN";
+  if (/[\u0B00-\u0B7F]/.test(s)) return "od-IN";
+  if (/[\u0B80-\u0BFF]/.test(s)) return "ta-IN";
+  if (/[\u0C00-\u0C7F]/.test(s)) return "te-IN";
+  if (/[\u0C80-\u0CFF]/.test(s)) return "kn-IN";
+  if (/[\u0D00-\u0D7F]/.test(s)) return "ml-IN";
+  return SARVAM_SUPPORTED_LANGS.has(fallback) ? fallback : DEFAULT_SARVAM_TTS_LANG;
+}
+
+async function resolveSarvamLanguageCode({ text, requestedLang, transport, sarvamBaseUrl, sarvamApiKey, defaultLang }) {
+  const explicit = typeof requestedLang === "string" ? requestedLang.trim() : "";
+  if (SARVAM_SUPPORTED_LANGS.has(explicit)) return explicit;
+
+  const fallback = detectScriptLanguageCode(text, defaultLang);
+  try {
+    const lidRes = await transport(sarvamBaseUrl + "/text-lid", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "api-subscription-key": sarvamApiKey,
+      },
+      body: JSON.stringify({ input: String(text || "").slice(0, 1000) }),
+      signal: AbortSignal.timeout(SARVAM_LID_TIMEOUT_MS),
+    });
+    if (lidRes.ok) {
+      const lidData = await lidRes.json().catch(() => null);
+      const detected = lidData && typeof lidData.language_code === "string" ? lidData.language_code.trim() : "";
+      if (SARVAM_SUPPORTED_LANGS.has(detected)) return detected;
+    }
+  } catch {
+    // Fall back gracefully to script heuristic / defaultLang if /text-lid fails or times out.
+  }
+  return fallback;
+}
+
 function parseJsonBody(raw) {
   if (!raw || !raw.trim()) return {};
   try {
@@ -271,6 +341,39 @@ function makeRequestHandler(options = {}) {
   const transcribeAuthToken =
     options.transcribeAuthToken !== undefined ? options.transcribeAuthToken : (process.env.TRANSCRIBE_AUTH_TOKEN || "");
   const transcribeActive = Boolean(transcribeEnabled && transcribeUpstreamUrl);
+  const sarvamApiKey =
+    options.sarvamApiKey !== undefined ? String(options.sarvamApiKey || "").trim() : String(process.env.SARVAM_API_KEY || "").trim();
+  const sarvamTtsEnabled =
+    options.sarvamTtsEnabled !== undefined
+      ? Boolean(options.sarvamTtsEnabled)
+      : process.env.SARVAM_TTS_ENABLED !== "0" && process.env.SARVAM_TTS_ENABLED !== "false";
+  const sarvamBaseUrl = String(
+    options.sarvamBaseUrl !== undefined ? options.sarvamBaseUrl : (process.env.SARVAM_API_BASE_URL || DEFAULT_SARVAM_BASE_URL)
+  ).trim().replace(/\/+$/, "");
+  const sarvamTtsModel = String(
+    options.sarvamTtsModel !== undefined ? options.sarvamTtsModel : (process.env.SARVAM_TTS_MODEL || DEFAULT_SARVAM_TTS_MODEL)
+  ).trim() || DEFAULT_SARVAM_TTS_MODEL;
+  const sarvamTtsSpeaker = String(
+    options.sarvamTtsSpeaker !== undefined ? options.sarvamTtsSpeaker : (process.env.SARVAM_TTS_SPEAKER || DEFAULT_SARVAM_TTS_SPEAKER)
+  ).trim() || DEFAULT_SARVAM_TTS_SPEAKER;
+  const sarvamTtsDefaultLang = String(
+    options.sarvamTtsDefaultLang !== undefined ? options.sarvamTtsDefaultLang : (process.env.SARVAM_TTS_DEFAULT_LANG || DEFAULT_SARVAM_TTS_LANG)
+  ).trim() || DEFAULT_SARVAM_TTS_LANG;
+  const rawPace = Number(options.sarvamTtsPace !== undefined ? options.sarvamTtsPace : (process.env.SARVAM_TTS_PACE || 1.0));
+  const sarvamTtsPace = Number.isFinite(rawPace) ? Math.min(2.0, Math.max(0.5, rawPace)) : 1.0;
+  const sarvamTtsActive = Boolean(sarvamTtsEnabled && sarvamApiKey && sarvamBaseUrl);
+  const sarvamSttEnabled =
+    options.sarvamSttEnabled !== undefined
+      ? Boolean(options.sarvamSttEnabled)
+      : process.env.SARVAM_STT_ENABLED !== "0" && process.env.SARVAM_STT_ENABLED !== "false";
+  const sarvamSttModel = String(
+    options.sarvamSttModel !== undefined ? options.sarvamSttModel : (process.env.SARVAM_STT_MODEL || DEFAULT_SARVAM_STT_MODEL)
+  ).trim() || DEFAULT_SARVAM_STT_MODEL;
+  const sarvamSttMode = String(
+    options.sarvamSttMode !== undefined ? options.sarvamSttMode : (process.env.SARVAM_STT_MODE || DEFAULT_SARVAM_STT_MODE)
+  ).trim() || DEFAULT_SARVAM_STT_MODE;
+  const sarvamSttActive = Boolean(transcribeEnabled && sarvamSttEnabled && sarvamApiKey && sarvamBaseUrl);
+  const effectiveTranscribeActive = Boolean(sarvamSttActive || transcribeActive);
   const maxSnapshotAgeMs = Number.isFinite(options.maxSnapshotAgeMs) ? options.maxSnapshotAgeMs : DEFAULT_MAX_SNAPSHOT_AGE_MS;
   const transport = options.transport || fetch;
   const pause = options.pause || undefined;
@@ -672,9 +775,19 @@ function makeRequestHandler(options = {}) {
     }
 
     // Active session state/revision check BEFORE contacting upstream.
-    const existingRec = store.get(reqCtx.sessionId) || null;
+    // Ignore revision/fault locks for synthetic general-qa sessions or idle Q&A (faultInstanceId === "general-qa")
+    // so new app launches starting at stateRevision 0 are never blocked by past Firebase revisions.
+    const isSyntheticGeneralSession = reqCtx.sessionId === "general-qa";
+    const appendInstructorAuditEvent = (ev) => {
+      if (!isSyntheticGeneralSession) appendEvent(ev, status);
+    };
+    const existingRec = isSyntheticGeneralSession ? null : (store.get(reqCtx.sessionId) || null);
     if (existingRec) {
-      if (existingRec.meta.activeFaultInstanceId && reqCtx.faultInstanceId !== existingRec.meta.activeFaultInstanceId) {
+      if (
+        reqCtx.faultInstanceId !== "general-qa" &&
+        existingRec.meta.activeFaultInstanceId &&
+        reqCtx.faultInstanceId !== existingRec.meta.activeFaultInstanceId
+      ) {
         return {
           statusCode: 200,
           body: instructor.makeInstructorEnvelope({
@@ -993,7 +1106,7 @@ function makeRequestHandler(options = {}) {
       };
     }
 
-    appendEvent({
+    appendInstructorAuditEvent({
       v: 1,
       sessionId: reqCtx.sessionId,
       faultInstanceId: reqCtx.faultInstanceId,
@@ -1006,7 +1119,7 @@ function makeRequestHandler(options = {}) {
       stream: "server",
       detail: reqCtx.question.slice(0, 200),
       payload: { requestId: reqCtx.requestId, mode: "instructor", checkUnderstanding },
-    }, status);
+    });
 
     const modeHint = checkUnderstanding
       ? "check_understanding"
@@ -1043,12 +1156,17 @@ function makeRequestHandler(options = {}) {
     const modelMeta = instructor.sanitizeModelMeta(activeModel, result);
 
     // Re-check staleness / supersession AFTER await!
-    const afterRec = store.get(reqCtx.sessionId) || null;
-    const faultChanged = afterRec && afterRec.meta.activeFaultInstanceId && reqCtx.faultInstanceId !== afterRec.meta.activeFaultInstanceId;
-    const revChanged = afterRec && reqCtx.stateRevision < afterRec.meta.latestRevision;
+    const afterRec = isSyntheticGeneralSession ? null : (store.get(reqCtx.sessionId) || null);
+    const faultChanged =
+      !isSyntheticGeneralSession &&
+      reqCtx.faultInstanceId !== "general-qa" &&
+      afterRec &&
+      afterRec.meta.activeFaultInstanceId &&
+      reqCtx.faultInstanceId !== afterRec.meta.activeFaultInstanceId;
+    const revChanged = !isSyntheticGeneralSession && afterRec && reqCtx.stateRevision < afterRec.meta.latestRevision;
     const superseded = abortController.signal.aborted;
     if (faultChanged || revChanged || superseded) {
-      appendEvent({
+      appendInstructorAuditEvent({
         v: 1,
         sessionId: reqCtx.sessionId,
         faultInstanceId: reqCtx.faultInstanceId,
@@ -1061,7 +1179,7 @@ function makeRequestHandler(options = {}) {
         stream: "server",
         detail: "Pending instructor explanation discarded because state changed or request was superseded.",
         payload: { requestId: reqCtx.requestId, mode: "instructor" },
-      }, status);
+      });
       return {
         statusCode: 200,
         body: instructor.makeInstructorEnvelope({
@@ -1180,7 +1298,7 @@ function makeRequestHandler(options = {}) {
 
     instructorStore.cacheRequestResponse(convo, reqCtx.requestId, envelope);
 
-    appendEvent({
+    appendInstructorAuditEvent({
       v: 1,
       sessionId: reqCtx.sessionId,
       faultInstanceId: reqCtx.faultInstanceId,
@@ -1208,7 +1326,7 @@ function makeRequestHandler(options = {}) {
         deterministicCue: deterministic.cue,
         deterministicRule: deterministic.rule,
       },
-    }, status);
+    });
 
     return { statusCode: 200, body: envelope };
   }
@@ -1746,13 +1864,24 @@ function makeRequestHandler(options = {}) {
             instructor: true,
             instructorPromptVersion: instructor.INSTRUCTOR_PROMPT_VERSION,
             staticGuide: true,
-            transcribe: transcribeActive,
-            transcribeMode: transcribeActive ? "cloudflare_worker_proxy" : "disabled",
-            transcribeUpstream: transcribeActive ? sanitizeUpstreamLabel(transcribeUpstreamUrl) : null,
+            transcribe: effectiveTranscribeActive,
+            transcribeMode: sarvamSttActive ? "sarvam_stt" : (transcribeActive ? "cloudflare_worker_proxy" : "disabled"),
+            transcribeUpstream: sarvamSttActive
+              ? sanitizeUpstreamLabel(sarvamBaseUrl + "/speech-to-text")
+              : (transcribeActive ? sanitizeUpstreamLabel(transcribeUpstreamUrl) : null),
+            transcribeModel: sarvamSttActive ? sarvamSttModel : null,
+            transcribeAutoLanguage: sarvamSttActive,
             transcribeVerified: false,
-            transcribeReason: transcribeActive
+            transcribeReason: sarvamSttActive
+              ? "Proxied server-side to Sarvam STT (" + sarvamSttModel + ", auto language detection)."
+              : transcribeActive
               ? "Proxied server-side to configured Whisper worker; live reachability unverified until called."
               : "Transcription upstream disabled or unconfigured on this gateway.",
+            tts: sarvamTtsActive,
+            ttsProvider: sarvamTtsActive ? "sarvam" : "disabled",
+            ttsModel: sarvamTtsActive ? sarvamTtsModel : null,
+            ttsSpeaker: sarvamTtsActive ? sarvamTtsSpeaker : null,
+            ttsAutoLanguage: sarvamTtsActive,
           },
         });
         return;
@@ -2001,8 +2130,8 @@ function makeRequestHandler(options = {}) {
         return;
       }
 
-      if (req.method === "POST" && pathname === "/transcribe") {
-        if (!transcribeActive) {
+      if (req.method === "POST" && (pathname === "/transcribe" || pathname === "/api/transcribe")) {
+        if (!effectiveTranscribeActive) {
           sendJson(res, 501, {
             text: "",
             available: false,
@@ -2016,7 +2145,7 @@ function makeRequestHandler(options = {}) {
           sendJson(res, 400, {
             text: "",
             available: true,
-            origin: "cloudflare_whisper_proxy",
+            origin: sarvamSttActive ? "sarvam_stt" : "cloudflare_whisper_proxy",
             error: "Expected multipart/form-data audio upload with boundary.",
           });
           return;
@@ -2026,11 +2155,84 @@ function makeRequestHandler(options = {}) {
           sendJson(res, 400, {
             text: "",
             available: true,
-            origin: "cloudflare_whisper_proxy",
+            origin: sarvamSttActive ? "sarvam_stt" : "cloudflare_whisper_proxy",
             error: "Empty audio upload body.",
           });
           return;
         }
+
+        if (sarvamSttActive) {
+          let audioPart = null;
+          try {
+            const incomingForm = await new Request("http://localhost/transcribe", {
+              method: "POST",
+              headers: { "content-type": contentType },
+              body: rawAudio,
+            }).formData();
+            audioPart = incomingForm.get("file") || incomingForm.get("audio");
+          } catch {
+            audioPart = null;
+          }
+          if (!audioPart || typeof audioPart.arrayBuffer !== "function") {
+            sendJson(res, 400, {
+              text: "",
+              available: true,
+              origin: "sarvam_stt",
+              error: "Missing multipart file field for Sarvam STT.",
+            });
+            return;
+          }
+          const sarvamForm = new FormData();
+          sarvamForm.append("file", audioPart, audioPart.name || "audio.wav");
+          sarvamForm.append("model", sarvamSttModel);
+          sarvamForm.append("language_code", "unknown");
+          sarvamForm.append("mode", sarvamSttMode);
+          try {
+            const sttRes = await transport(sarvamBaseUrl + "/speech-to-text", {
+              method: "POST",
+              headers: { "api-subscription-key": sarvamApiKey },
+              body: sarvamForm,
+              signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
+            });
+            const rawStt = await sttRes.text().catch(() => "");
+            let sttData = null;
+            try { sttData = rawStt ? JSON.parse(rawStt) : null; } catch { sttData = null; }
+            if (!sttRes.ok) {
+              let errMsg = "Sarvam STT upstream error (" + sttRes.status + ").";
+              if (sttRes.status === 401 || sttRes.status === 403) errMsg = "Sarvam STT rejected credentials.";
+              else if (sttRes.status === 429) errMsg = "Sarvam STT rate limited.";
+              else if (sttData && sttData.error && typeof sttData.error.message === "string") errMsg = sttData.error.message.slice(0, 260);
+              else if (sttData && typeof sttData.detail === "string") errMsg = sttData.detail.slice(0, 260);
+              sendJson(res, sttRes.status === 429 ? 429 : 502, {
+                text: "",
+                available: true,
+                origin: "sarvam_stt",
+                error: errMsg,
+              });
+              return;
+            }
+            const transcript = sttData && typeof sttData.transcript === "string"
+              ? sttData.transcript.trim()
+              : (sttData && typeof sttData.text === "string" ? sttData.text.trim() : "");
+            const detectedLang = sttData && typeof sttData.language_code === "string" ? sttData.language_code.trim() : null;
+            sendJson(res, 200, {
+              text: transcript,
+              language_code: detectedLang || null,
+              available: true,
+              origin: "sarvam_stt",
+              error: null,
+            });
+          } catch (err) {
+            sendJson(res, 502, {
+              text: "",
+              available: true,
+              origin: "sarvam_stt",
+              error: "Sarvam STT unreachable: " + (err && err.name ? err.name : "error"),
+            });
+          }
+          return;
+        }
+
         const upstreamHeaders = { "Content-Type": contentType };
         if (transcribeAuthToken) upstreamHeaders.Authorization = "Bearer " + transcribeAuthToken;
         try {
@@ -2091,6 +2293,100 @@ function makeRequestHandler(options = {}) {
         return;
       }
 
+      if (req.method === "POST" && (pathname === "/tts" || pathname === "/api/tts")) {
+        if (!sarvamTtsActive) {
+          sendJson(res, 501, {
+            ok: false,
+            available: false,
+            origin: "disabled",
+            error: "Sarvam TTS API key not configured or disabled on this gateway.",
+          });
+          return;
+        }
+        const body = parseJsonBody(await readBody(req));
+        const ttsText = typeof body.text === "string" ? body.text.trim() : "";
+        if (!ttsText) {
+          sendJson(res, 400, { ok: false, error: "missing text for TTS" });
+          return;
+        }
+        const clippedText = ttsText.slice(0, MAX_TTS_TEXT_LEN);
+        const requestedLang = typeof body.language_code === "string" ? body.language_code : body.target_language_code;
+        const resolvedLang = await resolveSarvamLanguageCode({
+          text: clippedText,
+          requestedLang,
+          transport,
+          sarvamBaseUrl,
+          sarvamApiKey,
+          defaultLang: sarvamTtsDefaultLang,
+        });
+
+        try {
+          const ttsRes = await transport(sarvamBaseUrl + "/text-to-speech", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "api-subscription-key": sarvamApiKey,
+            },
+            body: JSON.stringify({
+              text: clippedText,
+              language_code: resolvedLang,
+              model: sarvamTtsModel,
+              speaker: sarvamTtsSpeaker,
+              pace: sarvamTtsPace,
+              speech_sample_rate: 22050,
+            }),
+            signal: AbortSignal.timeout(SARVAM_TTS_TIMEOUT_MS),
+          });
+
+          const rawTtsText = await ttsRes.text().catch(() => "");
+          let ttsData = null;
+          try { ttsData = rawTtsText ? JSON.parse(rawTtsText) : null; } catch { ttsData = null; }
+
+          if (!ttsRes.ok) {
+            let errMsg = "Sarvam TTS upstream error (" + ttsRes.status + ").";
+            if (ttsRes.status === 401 || ttsRes.status === 403) errMsg = "Sarvam TTS rejected credentials.";
+            else if (ttsRes.status === 429) errMsg = "Sarvam TTS rate limited.";
+            else if (ttsData && ttsData.error && typeof ttsData.error.message === "string") errMsg = ttsData.error.message.slice(0, 260);
+            else if (ttsData && typeof ttsData.detail === "string") errMsg = ttsData.detail.slice(0, 260);
+            sendJson(res, ttsRes.status === 429 ? 429 : 502, {
+              ok: false,
+              available: true,
+              origin: "sarvam_tts",
+              error: errMsg,
+            });
+            return;
+          }
+
+          const b64 = ttsData && Array.isArray(ttsData.audios) && typeof ttsData.audios[0] === "string"
+            ? ttsData.audios[0].trim()
+            : "";
+          if (!b64) {
+            sendJson(res, 502, {
+              ok: false,
+              available: true,
+              origin: "sarvam_tts",
+              error: "Sarvam TTS returned no audio payload.",
+            });
+            return;
+          }
+
+          const wavBuf = Buffer.from(b64, "base64");
+          sendAudio(res, 200, wavBuf, {
+            "X-Sarvam-Language": resolvedLang,
+            "X-Sarvam-Speaker": sarvamTtsSpeaker,
+            "X-Sarvam-Model": sarvamTtsModel,
+          });
+        } catch (err) {
+          sendJson(res, 502, {
+            ok: false,
+            available: true,
+            origin: "sarvam_tts",
+            error: "Sarvam TTS unreachable: " + (err && err.name ? err.name : "error"),
+          });
+        }
+        return;
+      }
+
       sendJson(res, 404, {
         error: "not found",
         endpoints: [
@@ -2108,6 +2404,7 @@ function makeRequestHandler(options = {}) {
           "/api/instructor/ack",
           "/api/instructor/reset",
           "/transcribe",
+          "/tts",
         ],
       });
     } catch (err) {

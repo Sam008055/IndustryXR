@@ -507,3 +507,121 @@ test('1 RPM boundary threshold and coast-down isolation HOLD in v2 /assistant', 
     assert.equal(coastIso.body.rule, 'SIM0');
   });
 });
+
+test('Sarvam /tts detects language automatically via /text-lid and returns WAV audio without leaking API key', async () => {
+  await withGateway({ sarvamApiKey: '' }, async (base) => {
+    const h = await (await fetch(base + '/api/health')).json();
+    assert.equal(h.capabilities.tts, false);
+    assert.equal(h.capabilities.ttsProvider, 'disabled');
+
+    const res = await postJson(base, '/tts', { text: 'Hello' });
+    assert.equal(res.status, 501);
+    assert.equal(res.body.ok, false);
+  });
+
+  const fakeWav = Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x22\x56\x00\x00\x44\xac\x00\x00\x02\x00\x10\x00data\x00\x00\x00\x00', 'latin1');
+  const calls = [];
+  await withGateway({
+    sarvamApiKey: 'SARVAM-SECRET-XYZ',
+    sarvamTtsSpeaker: 'shubh',
+    transport: async (url, opt) => {
+      calls.push({ url, headers: opt.headers, body: JSON.parse(opt.body) });
+      if (url.endsWith('/text-lid')) {
+        return Response.json({ language_code: 'hi-IN', script_code: 'Latn' });
+      }
+      if (url.endsWith('/text-to-speech')) {
+        return Response.json({ audios: [fakeWav.toString('base64')] });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  }, async (base) => {
+    const healthText = await (await fetch(base + '/api/health')).text();
+    assert.ok(!healthText.includes('SARVAM-SECRET-XYZ'));
+    const h = JSON.parse(healthText);
+    assert.equal(h.capabilities.tts, true);
+    assert.equal(h.capabilities.ttsProvider, 'sarvam');
+    assert.equal(h.capabilities.ttsAutoLanguage, true);
+
+    const bad = await postJson(base, '/tts', { text: '   ' });
+    assert.equal(bad.status, 400);
+
+    const ttsRes = await fetch(base + '/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Machine ki power abhi ON hai.' }),
+    });
+    assert.equal(ttsRes.status, 200);
+    assert.match(ttsRes.headers.get('content-type') || '', /audio\/wav/);
+    assert.equal(ttsRes.headers.get('x-sarvam-language'), 'hi-IN');
+    const audioOut = Buffer.from(await ttsRes.arrayBuffer());
+    assert.equal(audioOut.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].headers['api-subscription-key'], 'SARVAM-SECRET-XYZ');
+    assert.equal(calls[1].body.language_code, 'hi-IN');
+    assert.equal(calls[1].body.model, 'bulbul:v3');
+  });
+
+  await withGateway({
+    sarvamApiKey: 'SARVAM-SECRET-XYZ',
+    transport: async (url) => {
+      if (url.endsWith('/text-lid')) {
+        return Response.json({ error: 'lid down' }, { status: 500 });
+      }
+      return Response.json({ error: { message: 'rate limit' } }, { status: 429 });
+    },
+  }, async (base) => {
+    const res = await fetch(base + '/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Hello' }),
+    });
+    assert.equal(res.status, 429);
+    const bodyText = await res.text();
+    assert.ok(!bodyText.includes('SARVAM-SECRET-XYZ'));
+  });
+});
+
+test('Sarvam /transcribe forwards audio with language_code=unknown and returns transcript + detected language without leaking key', async () => {
+  const sttCalls = [];
+  await withGateway({
+    sarvamApiKey: 'SARVAM-STT-KEY-999',
+    transport: async (url, opt) => {
+      const form = opt.body;
+      sttCalls.push({
+        url,
+        headers: opt.headers,
+        model: form.get('model'),
+        language_code: form.get('language_code'),
+        mode: form.get('mode'),
+        fileName: form.get('file')?.name,
+      });
+      return Response.json({
+        request_id: 'req-stt-1',
+        transcript: 'Machine ka power abhi on hai kya?',
+        language_code: 'hi-IN',
+        language_probability: 0.98,
+      });
+    },
+  }, async (base) => {
+    const hText = await (await fetch(base + '/api/health')).text();
+    assert.ok(!hText.includes('SARVAM-STT-KEY-999'));
+    const h = JSON.parse(hText);
+    assert.equal(h.capabilities.transcribe, true);
+    assert.equal(h.capabilities.transcribeMode, 'sarvam_stt');
+    assert.equal(h.capabilities.transcribeAutoLanguage, true);
+
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from('RIFFtest')], { type: 'audio/wav' }), 'quest.wav');
+    const res = await fetch(base + '/transcribe', { method: 'POST', body: form });
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.text, 'Machine ka power abhi on hai kya?');
+    assert.equal(json.language_code, 'hi-IN');
+    assert.equal(json.origin, 'sarvam_stt');
+    assert.equal(sttCalls.length, 1);
+    assert.equal(sttCalls[0].headers['api-subscription-key'], 'SARVAM-STT-KEY-999');
+    assert.equal(sttCalls[0].model, 'saaras:v4');
+    assert.equal(sttCalls[0].language_code, 'unknown');
+    assert.equal(sttCalls[0].mode, 'transcribe');
+  });
+});

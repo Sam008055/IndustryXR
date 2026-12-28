@@ -3,4 +3,5 @@ sessions/*.jsonl
 .env.local
 .env.*
 !.env.example
+.vercel
 backup_session.json

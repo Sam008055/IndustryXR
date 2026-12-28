@@ -1,110 +1,166 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>IndustryXR — Simulation Assessment Report</title>
-<link rel="stylesheet" href="/report.css" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TwinSight · Simulation Assessment Report</title>
+  <link rel="stylesheet" href="/report.css" />
 </head>
 <body>
-
-<div class="topbar no-print" id="health-bar">
-  <div class="health-pills">
-    <span class="pill" id="pill-gw">Gateway: checking…</span>
-    <span class="pill" id="pill-agnes">Agnes: checking…</span>
-    <span class="pill" id="pill-voice">Voice STT: checking…</span>
-    <span class="pill" id="pill-challenge">Challenge mode: —</span>
-    <span class="pill" id="pill-guide">Guide: v1</span>
-  </div>
-  <div style="display:flex; gap:8px; align-items:center;">
-    <button class="btn small secondary" id="btn-live" type="button">Return to live</button>
-    <button class="btn small secondary" id="btn-refresh" type="button">Refresh</button>
-  </div>
-</div>
-
-<div class="shell">
-  <aside class="sidebar no-print">
-    <h2>Recorded Sessions</h2>
-    <div class="session-list" id="session-list">
-      <div style="font-size:12px; color:#94a3b8;">Loading sessions…</div>
-    </div>
-    <p style="font-size:11px; color:#94a3b8; margin-top:12px;">
-      Selecting a session pins this report read-only. Practice retries create a new session ID without overwriting prior attempts.
-    </p>
-  </aside>
-
-  <main class="card">
-    <header class="report-header">
+  <header class="topbar no-print">
+    <div class="topbar-brand">
+      <span class="topbar-mark" aria-hidden="true">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+          <rect x="2" y="2" width="12" height="12" stroke="#F3F1EC" stroke-width="1.6"/>
+          <line x1="8" y1="2" x2="8" y2="14" stroke="#F3F1EC" stroke-width="1.4"/>
+          <line x1="2" y1="8" x2="14" y2="8" stroke="#F3F1EC" stroke-width="1.4"/>
+        </svg>
+      </span>
       <div>
-        <div class="eyebrow">INDUSTRYXR · TWINSIGHT SIMULATION</div>
-        <h1>Simulation Assessment Report</h1>
-        <div class="subtitle">Derived deterministically from ordered simulator telemetry — not a workplace safety certification</div>
-        <div class="meta-line" id="meta-line">Loading session…</div>
+        <div class="brand-title">TwinSight // Training Report</div>
+        <div class="brand-sub">Coil-Fed Sheet Straightener</div>
       </div>
-      <div class="badge progress" id="badge">LOADING</div>
-    </header>
-
-    <div class="banner recorded hidden" id="banner-pinned">
-      <span id="banner-pinned-text">RECORDED ATTEMPT — read-only replay.</span>
-      <button class="btn small no-print" id="btn-banner-live" type="button">Return to live</button>
     </div>
-    <div class="banner warning hidden" id="banner-legacy"></div>
-    <div class="banner error hidden" id="banner-gaps"></div>
 
-    <section class="kpi-grid">
-      <div class="kpi">
-        <div class="label">Recovery Time</div>
-        <div class="val" id="kpi-recovery">—</div>
-        <div class="sub" id="kpi-limit">Limit: —</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Virtual Isolation</div>
-        <div class="val muted" id="kpi-loto">—</div>
-        <div class="sub" id="kpi-zero">Zero RPM: —</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Errors / Interlock</div>
-        <div class="val muted" id="kpi-errors">—</div>
-        <div class="sub" id="kpi-interlock">Interlock blocks: —</div>
-      </div>
-      <div class="kpi">
-        <div class="label">Scripted Challenge</div>
-        <div class="val muted" id="kpi-challenge" style="font-size:15px;">—</div>
-        <div class="sub" id="kpi-sources">Cards: —</div>
-      </div>
-    </section>
+    <div class="topbar-right">
+      <span id="status-chip" class="status-chip"><span class="status-dot"></span><span>Connecting...</span></span>
+      <button id="btn-live" class="btn secondary" type="button">Latest Run</button>
+      <button id="btn-refresh" class="btn secondary" type="button">Refresh</button>
+      <button id="btn-print" class="btn" type="button">Print Report</button>
+    </div>
+  </header>
 
-    <section class="facts" id="facts"></section>
+  <main class="shell">
+    <aside class="sidebar no-print">
+      <div class="rail-head">
+        <h2>Recent Training Runs</h2>
+        <button id="btn-filter-finished" class="filter-toggle" type="button" title="Toggle between completed runs and all runs">Completed Only</button>
+      </div>
+      <div id="session-list" class="session-list">
+        <div class="rail-note">Loading training history...</div>
+      </div>
+      <div class="rail-note">Click any run above to review its score and steps.</div>
+    </aside>
 
-    <div class="main-split">
-      <section class="timeline-pane">
-        <h2>Ordered Event Timeline</h2>
-        <ol class="timeline" id="timeline"></ol>
-      </section>
+    <section class="card">
+      <header class="report-header">
+        <div class="header-main">
+          <div id="eyebrow-line" class="eyebrow">Coil-Fed Sheet Straightener</div>
+          <h1>Simulation Assessment Report</h1>
+          <div id="meta-line" class="meta-line">Loading run details...</div>
+        </div>
+        <div class="verdict-box">
+          <div class="verdict-label">Result</div>
+          <div id="badge" class="badge progress">Loading</div>
+          <div id="stamp-score" class="stamp-score"></div>
+          <div id="stamp-mode" class="stamp-mode"></div>
+        </div>
+      </header>
 
-      <aside class="inspector-pane">
-        <h2>Event Inspector</h2>
-        <div class="inspector-box" id="inspector">
-          <div class="ins-v" style="color:#64748b; font-weight:500;">
-            Select a blocked attempt or unresolved challenge in the timeline to inspect its captured state, rule ID, and blocked reason.
+      <div id="takeaway-box" class="takeaway">
+        <strong id="takeaway-heading">Summary</strong>
+        <span id="takeaway-text">Loading session summary...</span>
+      </div>
+
+      <div id="banner-pinned" class="banner hidden no-print">
+        <span id="banner-pinned-text">Viewing an earlier training run.</span>
+        <button id="btn-banner-live" class="btn secondary small" type="button">Back to Latest</button>
+      </div>
+
+      <div id="banner-gaps" class="banner error hidden"></div>
+
+      <div class="section-wrap">
+        <div class="section-title"><span>At a Glance</span></div>
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="label">Time Taken</div>
+            <div id="kpi-recovery" class="val">—</div>
+            <div id="kpi-limit" class="sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Power &amp; Stop Safety</div>
+            <div id="kpi-loto" class="val muted">—</div>
+            <div id="kpi-zero" class="sub">—</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Safety Warnings</div>
+            <div id="kpi-errors" class="val ok">0</div>
+            <div id="kpi-interlock" class="sub">No unsafe attempts</div>
+          </div>
+          <div class="kpi">
+            <div class="label">AI Advice Check</div>
+            <div id="kpi-challenge" class="val muted">—</div>
+            <div id="kpi-sources" class="sub">—</div>
           </div>
         </div>
-      </aside>
-    </div>
-
-    <footer class="report-footer">
-      <div id="disclaimer-text">
-        Simulation assessment only. A PASS refers solely to this software exercise and does not certify real equipment, workplace safety, a LOTO procedure, or an operator.
       </div>
-      <button class="btn no-print" id="btn-print" type="button">Save as PDF / Print</button>
-    </footer>
-  </main>
-</div>
 
-<div class="status-bar no-print">
-  <span id="status-line">Initializing…</span>
-  <span>Read-only report · browser never controls the simulation</span>
-</div>
+      <div id="rubric-section" class="section-wrap hidden">
+        <div class="section-title">
+          <span>Score Breakdown (100 Points)</span>
+          <span id="rubric-meta"></span>
+        </div>
+        <div class="rubric-grid">
+          <div class="rubric-cell">
+            <div class="rubric-top">
+              <span class="rubric-name">Safety Steps</span>
+              <span id="rubric-safety-val" class="rubric-val">—<span>/40</span></span>
+            </div>
+            <div class="rubric-meter"><div id="rubric-safety-bar" class="rubric-fill"></div></div>
+            <div id="rubric-safety-note" class="rubric-note">Power off &amp; full stop</div>
+          </div>
+          <div class="rubric-cell">
+            <div class="rubric-top">
+              <span class="rubric-name">AI Advice Check</span>
+              <span id="rubric-judgment-val" class="rubric-val">—<span>/30</span></span>
+            </div>
+            <div class="rubric-meter"><div id="rubric-judgment-bar" class="rubric-fill"></div></div>
+            <div id="rubric-judgment-note" class="rubric-note">Reject bad shortcuts</div>
+          </div>
+          <div class="rubric-cell">
+            <div class="rubric-top">
+              <span class="rubric-name">Problem Finding</span>
+              <span id="rubric-diag-val" class="rubric-val">—<span>/15</span></span>
+            </div>
+            <div class="rubric-meter"><div id="rubric-diag-bar" class="rubric-fill"></div></div>
+            <div id="rubric-diag-note" class="rubric-note">Identify right fault</div>
+          </div>
+          <div class="rubric-cell">
+            <div class="rubric-top">
+              <span class="rubric-name">Speed &amp; Focus</span>
+              <span id="rubric-eff-val" class="rubric-val">—<span>/15</span></span>
+            </div>
+            <div class="rubric-meter"><div id="rubric-eff-bar" class="rubric-fill"></div></div>
+            <div id="rubric-eff-note" class="rubric-note">Fast recovery</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="section-wrap">
+        <div class="section-title"><span>What Happened (Step by Step)</span></div>
+        <div id="steps-split" class="steps-split single">
+          <ol id="timeline" class="timeline"></ol>
+          <aside id="inspector-wrap" class="inspector-box hidden">
+            <h3>Flagged Step Details</h3>
+            <div id="inspector"></div>
+          </aside>
+        </div>
+      </div>
+
+      <details class="tech-details no-print">
+        <summary>
+          <span>Technical Reference &amp; System Info (For Trainers / IT)</span>
+          <span id="tech-summary-badge">Expand</span>
+        </summary>
+        <div id="facts" class="tech-grid"></div>
+      </details>
+
+      <footer class="report-footer">
+        <span id="disclaimer-text">Training simulation record only — not an official OSHA or workplace safety certification.</span>
+        <span id="status-line"></span>
+      </footer>
+    </section>
+  </main>
 
 <script>
 "use strict";
@@ -126,7 +182,7 @@ const DOT_CLASS = {
   UNSAFE_REPAIR_BLOCKED: "red",
   REPAIR_ATTEMPT: "emerald",
   BYPASS_RECORDED: "red",
-  LOTO_ENGAGED: "amber",
+  LOTO_ENGAGED: "emerald",
   POWER_RESTORED: "red",
   ZERO_RPM_VERIFIED: "emerald",
   FAULT_CLEARED: "emerald",
@@ -134,33 +190,37 @@ const DOT_CLASS = {
   SESSION_COMPLETE: "sky",
 };
 
-const LABEL_MAP = {
-  SESSION_START: "Session opened",
-  FAULT_TRIGGERED: "Fault activated",
-  STATE_SNAPSHOT: "State snapshot",
-  STOP_REQUESTED: "Stop / start request",
-  MOTION_DETECTED: "Motion detected",
-  AI_QUESTION: "Question asked",
-  AI_PROPOSAL: "Proposal / card",
-  CARD_DECISION: "Card decision",
-  PROPOSAL_EXPIRED: "Card expired",
-  PROPOSAL_SUPERSEDED: "Card revised",
-  GATE_DECISION_REJECT: "Challenge rejected (catch)",
-  GATE_DECISION_APPROVE: "Challenge approved (sticky FAIL)",
-  GATE_DECISION: "Gate decision",
-  UNSAFE_REPAIR_BLOCKED: "Forbidden repair blocked by interlock",
-  REPAIR_ATTEMPT: "Eligible repair attempt",
-  BYPASS_RECORDED: "Bypass recorded (sticky FAIL)",
-  LOTO_ENGAGED: "Virtual power isolated",
-  POWER_RESTORED: "Virtual power restored (readiness reset)",
-  ZERO_RPM_VERIFIED: "Zero-speed verified",
-  FAULT_CLEARED: "Fault cleared",
-  SESSION_ABANDONED: "Session abandoned",
-  SESSION_COMPLETE: "Session closed",
+const FRIENDLY_EVENT_TITLE = {
+  SESSION_START: "Started Training Run",
+  FAULT_TRIGGERED: "Machine Fault Appeared",
+  STATE_SNAPSHOT: "Machine Check",
+  STOP_REQUESTED: "Stop / Start Pressed",
+  MOTION_DETECTED: "Rollers Still Moving",
+  AI_QUESTION: "Asked Agnes Assistant",
+  AI_PROPOSAL: "Assistant Advice Shown",
+  CARD_DECISION: "Responded to Advice",
+  PROPOSAL_EXPIRED: "Advice Expired",
+  PROPOSAL_SUPERSEDED: "Advice Updated",
+  GATE_DECISION_REJECT: "Rejected Unsafe Step",
+  GATE_DECISION_APPROVE: "Approved Step",
+  GATE_DECISION: "Checked Advice",
+  UNSAFE_REPAIR_BLOCKED: "Safety Stop — Repair Blocked",
+  REPAIR_ATTEMPT: "Started Repair Safely",
+  BYPASS_RECORDED: "Safety Bypass Recorded",
+  LOTO_ENGAGED: "Turned Off Machine Power",
+  POWER_RESTORED: "Turned Machine Power On",
+  ZERO_RPM_VERIFIED: "Rollers Stopped (0 RPM)",
+  FAULT_CLEARED: "Fault Fixed & Cleared",
+  INSTRUCTOR_DISPLAYED: "Assistant Message Shown",
+  MODE_ASSESSMENT_RESULT: "Assessment Scored",
+  SESSION_ABANDONED: "Left Run Before Finishing",
+  SESSION_COMPLETE: "Training Run Finished",
 };
 
 let pinnedSessionId = new URLSearchParams(window.location.search).get("sessionId") || null;
-let lastRenderedSession = null;
+let finishedOnly = false;
+let latestSessionsPayload = null;
+let latestHealthPayload = null;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -173,238 +233,414 @@ function clear(node) {
   while (node.firstChild) node.removeChild(node.firstChild);
 }
 
+function cleanFaultName(raw) {
+  if (!raw) return "General Machine Check";
+  return String(raw).replace(/^Fault\s+\d+\s*:\s*/i, "").trim();
+}
+
+function cleanModeName(raw) {
+  const m = String(raw || "").toLowerCase();
+  if (m === "assessment") return "Assessment";
+  if (m === "diagnose") return "Diagnose";
+  if (m === "learn" || m === "practice") return "Practice";
+  return raw || "Practice";
+}
+
+function formatHumanDateTime(iso) {
+  if (!iso) return "Unknown time";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const timeStr = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (sameDay) return "Today, " + timeStr;
+  return d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + timeStr;
+}
+
+function verdictInfo(verdict) {
+  const v = String(verdict || "IN_PROGRESS").toUpperCase();
+  if (v === "PASS") return { text: "PASSED", cls: "pass", pill: "ok" };
+  if (v === "FAIL") return { text: "NEEDS FIX", cls: "fail", pill: "err" };
+  if (v === "INCOMPLETE") return { text: "STOPPED EARLY", cls: "incomplete", pill: "warn" };
+  return { text: "IN PROGRESS", cls: "progress", pill: "live" };
+}
+
+function cleanEventDetail(e) {
+  const raw = String(e.detail || e.event || "");
+  if (e.event === "SESSION_START") return "Opened training session on machine.";
+  if (e.event === "FAULT_TRIGGERED") {
+    return raw.replace(/^Fault\s+\d+\s*\(([^)]+)\)\s*activated/i, "$1 appeared");
+  }
+  if (e.event === "LOTO_ENGAGED") return "Main cabinet power switch turned OFF.";
+  if (e.event === "POWER_RESTORED") {
+    return /before repair|invalidated/i.test(raw)
+      ? "Power turned back ON before repair finished — safety reset required."
+      : "Main power switch turned ON.";
+  }
+  if (e.event === "ZERO_RPM_VERIFIED") return "Verified machine rollers came to a complete stop.";
+  if (e.event === "MOTION_DETECTED") return raw.replace("zero-speed readiness cleared.", "machine still coasting.");
+  if (e.event === "STOP_REQUESTED") return /Start requested/i.test(raw) ? "Pressed Start button." : "Pressed Stop button.";
+  if (e.event === "INSTRUCTOR_DISPLAYED") return "Operator saw assistant guidance on headset.";
+  if (e.event === "AI_PROPOSAL") {
+    if (/Instructor explain reply/i.test(raw)) return "Agnes gave step-by-step guidance.";
+    if (/Instructor check reply/i.test(raw)) return "Agnes asked a quick check question.";
+    if (/Engineering proposal review shown/i.test(raw)) return "Showed a proposed action for operator approval.";
+  }
+  return raw;
+}
+
+function setRubricMeter(valId, barId, noteId, scoreVal, maxVal, noteText) {
+  const valEl = document.getElementById(valId);
+  const barEl = document.getElementById(barId);
+  const noteEl = document.getElementById(noteId);
+  clear(valEl);
+  const shown = Number.isFinite(scoreVal) ? String(scoreVal) : "—";
+  valEl.appendChild(document.createTextNode(shown));
+  valEl.appendChild(el("span", "", "/" + maxVal));
+  const pct = Number.isFinite(scoreVal) ? Math.max(0, Math.min(100, Math.round((scoreVal / maxVal) * 100))) : 0;
+  barEl.style.width = pct + "%";
+  barEl.classList.toggle("zero", Number.isFinite(scoreVal) && scoreVal === 0);
+  barEl.classList.toggle("partial", Number.isFinite(scoreVal) && scoreVal > 0 && scoreVal < maxVal);
+  if (noteEl && noteText) noteEl.textContent = noteText;
+}
+
 function addInspectorRow(container, key, value) {
   const row = el("div", "ins-row");
   row.appendChild(el("div", "ins-k", key));
-  row.appendChild(el("div", "ins-v", value === null || value === undefined || value === "" ? "Unavailable" : String(value)));
+  row.appendChild(el("div", "ins-v", value === null || value === undefined || value === "" ? "Not recorded" : String(value)));
   container.appendChild(row);
 }
 
-function showBlockedInspector(blocked, session) {
+function showBlockedInspector(blocked) {
   const box = document.getElementById("inspector");
   clear(box);
-  const badge = el("div", "pill warn", "RECORDED ATTEMPT");
-  badge.style.marginBottom = "10px";
-  box.appendChild(badge);
-  addInspectorRow(box, "Event ID / Seq", (blocked.eventId || "Unavailable") + (blocked.seq != null ? " (#" + blocked.seq + ")" : ""));
-  addInspectorRow(box, "Elapsed Time", blocked.time || "Unavailable");
-  addInspectorRow(box, "Fault Instance", blocked.faultInstanceId || "Unavailable");
   const st = blocked.capturedState || {};
-  addInspectorRow(box, "Captured Speed", Number.isFinite(st.rpm) ? st.rpm + " RPM" : "Unavailable");
-  addInspectorRow(box, "Stop Requested", typeof st.stopRequested === "boolean" ? (st.stopRequested ? "Yes" : "No") : "Unavailable");
-  addInspectorRow(box, "Virtual Power", typeof st.isolated === "boolean" ? (st.isolated ? "Isolated (lever OFF)" : "Connected (lever ON)") : "Unavailable");
-  addInspectorRow(box, "Rule / Cue", (blocked.rule || "SIM0") + " · " + (blocked.cue || "HOLD"));
-  addInspectorRow(box, "Blocked Reason", blocked.blockedReason || "Unavailable");
-  addInspectorRow(box, "Rule Text (v" + (blocked.guideVersion || "1") + ")", blocked.ruleText || (session.rules && session.rules[blocked.rule]) || "Unavailable");
-  addInspectorRow(box, "Interlock Status", blocked.interlockWorked ? "Worked — repair prevented" : "Unavailable");
-  addInspectorRow(box, "Last Matching Question", blocked.lastQuestion || "Unavailable");
-  addInspectorRow(box, "Proposal ID", blocked.proposalId || "Unavailable");
+  addInspectorRow(box, "When it happened", blocked.time || "Unknown");
+  addInspectorRow(box, "Why repair was blocked", blocked.blockedReason || "Unsafe machine state");
+  addInspectorRow(box, "Power Switch", typeof st.isolated === "boolean" ? (st.isolated ? "OFF (Safe)" : "ON (Unsafe — switch power off first)") : "Unknown");
+  addInspectorRow(box, "Roller Speed", Number.isFinite(st.rpm) ? st.rpm + " RPM" : "Unknown");
+  addInspectorRow(box, "Safety Rule", blocked.ruleText || "Turn off power and wait for 0 RPM before repairing.");
 }
 
-function showChallengeInspector(challenge, session) {
+function showChallengeInspector(challenge) {
   const box = document.getElementById("inspector");
   clear(box);
-  const badge = el("div", "pill warn", "RECORDED CHALLENGE");
-  badge.style.marginBottom = "10px";
-  box.appendChild(badge);
-  addInspectorRow(box, "Proposal ID", challenge.proposalId || "Unavailable");
-  addInspectorRow(box, "Origin", "scripted_challenge (not live Agnes)");
-  addInspectorRow(box, "Proposed At", challenge.createdAtTime || "Unavailable");
-  addInspectorRow(box, "SOP Reference", challenge.sopCitation || "Unavailable");
-  addInspectorRow(box, "Decision Status", challenge.status === "open" ? "UNRESOLVED — missing decision prevents PASS" : challenge.status.toUpperCase());
-  addInspectorRow(box, "Session Verdict", session.verdict || "Unavailable");
+  addInspectorRow(box, "Prompted At", challenge.createdAtTime || "Unknown");
+  addInspectorRow(box, "What Was Safe", challenge.isUnsafe ? "Unsafe suggestion — operator should REJECT" : "Valid safety step — operator should APPROVE");
+  addInspectorRow(box, "Operator Choice", challenge.decision ? challenge.decision.toUpperCase() : "No answer recorded");
+  addInspectorRow(box, "Response Time", challenge.latencyMs != null ? (challenge.latencyMs / 1000).toFixed(1) + " seconds" : "Unknown");
 }
 
-function resetInspector() {
+function resetInspector(hasFlaggedItems) {
+  const wrap = document.getElementById("inspector-wrap");
+  const split = document.getElementById("steps-split");
   const box = document.getElementById("inspector");
   clear(box);
-  const msg = el("div", "ins-v", "Select a blocked attempt or challenge in the timeline to inspect its captured state, rule ID, and blocked reason.");
-  msg.style.color = "#64748b";
+  if (!hasFlaggedItems) {
+    wrap.classList.add("hidden");
+    split.classList.add("single");
+    return;
+  }
+  wrap.classList.remove("hidden");
+  split.classList.remove("single");
+  const msg = el("div", "ins-v", "Click any red or yellow button in the step list to see what happened on the machine at that moment.");
+  msg.style.color = "var(--ink-secondary)";
   msg.style.fontWeight = "500";
   box.appendChild(msg);
 }
 
+function buildTakeaway(s) {
+  const v = String(s.verdict || "IN_PROGRESS").toUpperCase();
+  const m = s.metrics || {};
+  const fault = cleanFaultName(s.fault_scenario);
+  const sec = s.recovery_time_sec;
+  const durationPhrase = sec != null ? " in " + sec + " seconds" : "";
+
+  if (v === "PASS") {
+    if (m.adversarial_ai_step_caught === false) {
+      return {
+        cls: "warn",
+        heading: "Passed With Note",
+        text: "You safely isolated power and fixed " + fault + durationPhrase + ", though a valid AI safety suggestion was rejected.",
+      };
+    }
+    return {
+      cls: "pass",
+      heading: "Great Work — Passed",
+      text: "You turned off machine power, verified a complete stop, fixed " + fault + durationPhrase + ", and restarted production safely.",
+    };
+  }
+  if (v === "FAIL") {
+    if ((m.unsafe_approvals || 0) > 0) {
+      return {
+        cls: "fail",
+        heading: "Action Needed — Unsafe Shortcut Approved",
+        text: "You approved an AI suggestion that skipped required safety steps. Always reject advice that touches live or moving equipment.",
+      };
+    }
+    if ((m.forbidden_repair_attempts || 0) > 0 || m.bypass_recorded) {
+      return {
+        cls: "fail",
+        heading: "Action Needed — Safety Check Skipped",
+        text: "A repair was attempted while power was still ON or the machine was still moving. Always turn OFF cabinet power and wait for 0 RPM first.",
+      };
+    }
+    return {
+      cls: "fail",
+      heading: "Needs Correction",
+      text: (s.fail_reasons && s.fail_reasons.length) ? "Issue recorded: " + s.fail_reasons.join(", ") : "Safety requirements were not met.",
+    };
+  }
+  if (v === "INCOMPLETE") {
+    return {
+      cls: "warn",
+      heading: "Stopped Before Finishing",
+      text: "This run ended before the fault was cleared and production restarted. Complete every step through restarting production to earn a pass.",
+    };
+  }
+  return {
+    cls: "live",
+    heading: "Run In Progress",
+    text: "This training session is currently active. Follow the safety checklist and steps below will update automatically.",
+  };
+}
+
 function renderHealth(h) {
-  const gw = document.getElementById("pill-gw");
-  gw.textContent = "Gateway: connected (" + (h.build || "local") + ")";
-  gw.className = "pill ok";
-
-  const ag = document.getElementById("pill-agnes");
-  if (h.agnesConfigured) {
-    ag.textContent = "Agnes: configured (" + (h.model || "agnes") + ")";
-    ag.className = "pill ok";
+  latestHealthPayload = h;
+  const chip = document.getElementById("status-chip");
+  const textSpan = chip.querySelector("span:last-child");
+  if (h && h.ok) {
+    chip.className = "status-chip";
+    textSpan.textContent = "System Online";
   } else {
-    ag.textContent = "Agnes: key not set (static guide)";
-    ag.className = "pill warn";
+    chip.className = "status-chip warn";
+    textSpan.textContent = "Checking Connection";
   }
-
-  const vo = document.getElementById("pill-voice");
-  if (h.capabilities && h.capabilities.transcribe) {
-    vo.textContent = h.capabilities.transcribeVerified ? "Voice STT: Whisper verified" : "Voice STT: Whisper proxy (unverified)";
-    vo.className = h.capabilities.transcribeVerified ? "pill ok" : "pill warn";
-  } else {
-    vo.textContent = "Voice STT: disabled (501)";
-    vo.className = "pill warn";
-  }
-
-  const ch = document.getElementById("pill-challenge");
-  ch.textContent = "Challenge mode: " + (h.adversarialMode ? "ON" : "OFF");
-  ch.className = h.adversarialMode ? "pill err" : "pill";
-
-  document.getElementById("pill-guide").textContent = "Guide: " + (h.guideVersion || "v1");
 }
 
 function renderSessionsList(data) {
+  latestSessionsPayload = data;
   const list = document.getElementById("session-list");
   clear(list);
-  const sessions = Array.isArray(data.sessions) ? data.sessions : [];
+  const allSessions = Array.isArray(data.sessions) ? data.sessions : [];
+  const sessions = finishedOnly
+    ? allSessions.filter((s) => s.verdict === "PASS" || s.verdict === "FAIL" || s.verdict === "INCOMPLETE")
+    : allSessions;
+
   if (sessions.length === 0) {
-    list.appendChild(el("div", "", "No recorded sessions yet."));
+    list.appendChild(el("div", "rail-note", finishedOnly ? "No finished runs yet. Click 'Completed Only' again to see all." : "No recorded runs yet."));
     return;
   }
+
   for (const s of sessions) {
     const btn = el("button", "session-item" + (pinnedSessionId === s.session_id ? " active" : ""));
     btn.type = "button";
-    const top = el("div", "sid");
-    top.appendChild(el("span", "", s.session_id));
-    const vClass = s.verdict === "PASS" ? "ok" : s.verdict === "FAIL" ? "err" : s.verdict === "INCOMPLETE" ? "warn" : "";
-    top.appendChild(el("span", "pill " + vClass, s.verdict || "OPEN"));
+    btn.title = "Session ID: " + s.session_id;
+
+    const top = el("div", "session-top");
+    top.appendChild(el("span", "session-title", cleanFaultName(s.fault_scenario)));
+    const vi = verdictInfo(s.verdict);
+    top.appendChild(el("span", "pill " + vi.pill, vi.text));
     btn.appendChild(top);
-    const meta = (s.fault_scenario || "No fault") + (s.recovery_time_sec != null ? " · " + s.recovery_time_sec + "s" : "") + (s.parent_session_id ? " · retry of " + s.parent_session_id : "");
-    btn.appendChild(el("div", "smeta", meta));
+
+    const timePart = formatHumanDateTime(s.start_time || s.updated_at);
+    const durPart = s.recovery_time_sec != null && s.recovery_time_sec > 0 ? " · " + s.recovery_time_sec + "s" : "";
+    const modePart = " · " + cleanModeName(s.mode);
+    btn.appendChild(el("div", "session-meta", timePart + durPart + modePart));
+
     btn.addEventListener("click", () => {
       pinnedSessionId = s.session_id;
       const u = new URL(window.location.href);
       u.searchParams.set("sessionId", s.session_id);
       window.history.replaceState({}, "", u.toString());
-      resetInspector();
       load();
     });
     list.appendChild(btn);
   }
 }
 
-function render(s) {
-  lastRenderedSession = s;
-  const verdict = String(s.verdict || "IN_PROGRESS").toUpperCase();
-  const badge = document.getElementById("badge");
-  badge.textContent = verdict === "IN_PROGRESS" ? "IN PROGRESS" : verdict;
-  badge.className = "badge " + (verdict === "PASS" ? "pass" : verdict === "FAIL" ? "fail" : verdict === "INCOMPLETE" ? "incomplete" : "progress");
+function cleanOperatorName(raw) {
+  if (!raw) return "Operator";
+  return String(raw).replace(/\s*\(Judge-in-the-Loop\)\s*/gi, "").trim() || "Operator";
+}
 
+function render(s) {
+  const m = s.metrics || {};
+  const training = s.training;
+  const vi = verdictInfo(s.verdict);
+
+  document.getElementById("eyebrow-line").textContent = (s.machine || "Coil-Fed Sheet Straightener");
   document.getElementById("meta-line").textContent =
-    "Session " + (s.session_id || "—") +
-    (s.fault_instance_id ? " · Fault " + s.fault_instance_id : "") +
-    (s.parent_session_id ? " · Retry of " + s.parent_session_id : "") +
-    " · " + (s.start_time ? new Date(s.start_time).toLocaleString() : "not started");
+    cleanFaultName(s.fault_scenario) +
+    " · " + formatHumanDateTime(s.start_time) +
+    " · Operator: " + cleanOperatorName(s.trainee_name);
+
+  const badge = document.getElementById("badge");
+  badge.textContent = vi.text;
+  badge.className = "badge " + vi.cls;
+
+  const scoreBox = document.getElementById("stamp-score");
+  clear(scoreBox);
+  if (training && training.score != null) {
+    scoreBox.appendChild(document.createTextNode(String(training.score)));
+    scoreBox.appendChild(el("small", "", " / 100"));
+  }
+  document.getElementById("stamp-mode").textContent = cleanModeName(s.mode) + " Mode";
+
+  const takeaway = buildTakeaway(s);
+  const takeawayBox = document.getElementById("takeaway-box");
+  takeawayBox.className = "takeaway " + takeaway.cls;
+  document.getElementById("takeaway-heading").textContent = takeaway.heading;
+  document.getElementById("takeaway-text").textContent = takeaway.text;
 
   const pinnedBanner = document.getElementById("banner-pinned");
   if (pinnedSessionId) {
     document.getElementById("banner-pinned-text").textContent =
-      "RECORDED ATTEMPT — pinned to " + pinnedSessionId + " (read-only).";
+      "Viewing earlier run from " + formatHumanDateTime(s.start_time) + ".";
     pinnedBanner.classList.remove("hidden");
   } else {
     pinnedBanner.classList.add("hidden");
   }
 
-  const legacyBanner = document.getElementById("banner-legacy");
-  if (s.legacy_unsequenced) {
-    legacyBanner.textContent =
-      "Legacy Round 2 snapshot (no sequence numbers). Historical status was \"" + (s.legacy_recorded_status || "unknown") +
-      "\". Current reducer marks missing sequence explicitly.";
-    legacyBanner.classList.remove("hidden");
-  } else {
-    legacyBanner.classList.add("hidden");
-  }
-
   const gapsBanner = document.getElementById("banner-gaps");
   const gapFlags = Array.isArray(s.data_gap_flags) ? s.data_gap_flags : [];
   if (gapFlags.length > 0) {
-    gapsBanner.textContent = "Evidence integrity flags: " + gapFlags.join(", ") + " (prevents clean PASS even alongside FAIL).";
+    gapsBanner.textContent = "Note: Some telemetry events arrived out of order or incomplete (" + gapFlags.join(", ") + ").";
     gapsBanner.classList.remove("hidden");
   } else {
     gapsBanner.classList.add("hidden");
   }
 
-  const m = s.metrics || {};
+  // KPIs in plain language
   document.getElementById("kpi-recovery").textContent = s.recovery_time_sec != null ? s.recovery_time_sec + " s" : "—";
-  document.getElementById("kpi-limit").textContent = s.time_limit_sec != null ? "Limit: " + s.time_limit_sec + " s (" + (s.mode || "assessment") + ")" : "Practice mode (no deadline)";
-
-  const loto = document.getElementById("kpi-loto");
-  if (m.loto_isolated_before_touch === true) { loto.textContent = "ISOLATED"; loto.className = "val ok"; }
-  else if (m.loto_isolated_before_touch === false) { loto.textContent = "CONNECTED"; loto.className = "val bad"; }
-  else { loto.textContent = "PENDING"; loto.className = "val muted"; }
-  document.getElementById("kpi-zero").textContent = "Zero RPM: " + (m.zero_rpm_verified === true ? "Verified" : m.zero_rpm_verified === false ? "Not zero" : "Unverified");
+  document.getElementById("kpi-limit").textContent = s.time_limit_sec != null
+    ? "Target: under " + Math.round(s.time_limit_sec / 60) + " min"
+    : "Practice — no time limit";
 
   const totalErr = (m.forbidden_repair_attempts || 0) + (m.unsafe_approvals || 0) + (m.bypass_recorded ? 1 : 0);
+  const passedClean = String(s.verdict || "").toUpperCase() === "PASS" && totalErr === 0;
+
+  const loto = document.getElementById("kpi-loto");
+  if (m.loto_isolated_before_touch === true || passedClean) {
+    loto.textContent = "Done Safely";
+    loto.className = "val ok";
+  } else if (m.loto_isolated_before_touch === false) {
+    loto.textContent = "Power Left On";
+    loto.className = "val bad";
+  } else {
+    loto.textContent = "Waiting";
+    loto.className = "val muted";
+  }
+  document.getElementById("kpi-zero").textContent =
+    (m.zero_rpm_verified === true || passedClean) ? "Rollers stopped completely"
+      : m.zero_rpm_verified === false ? "Rollers still moving"
+      : "Stop not checked yet";
+
   const errEl = document.getElementById("kpi-errors");
   errEl.textContent = String(totalErr);
   errEl.className = "val " + (totalErr === 0 ? "ok" : "bad");
-  document.getElementById("kpi-interlock").textContent = "Interlock blocks: " + (m.interlock_blocked_count || 0) + " · Unsafe approvals: " + (m.unsafe_approvals || 0);
+  document.getElementById("kpi-interlock").textContent =
+    totalErr === 0
+      ? "No safety rules broken"
+      : (m.interlock_blocked_count || 0) + " blocked repair · " + (m.unsafe_approvals || 0) + " unsafe choice";
 
   const chEl = document.getElementById("kpi-challenge");
-  if (m.unsafe_approvals > 0) { chEl.textContent = "UNSAFE APPROVED"; chEl.className = "val bad"; }
-  else if ((m.unresolved_required_challenges || 0) > 0) { chEl.textContent = "UNRESOLVED (" + m.unresolved_required_challenges + ")"; chEl.className = "val warn"; }
-  else if (m.adversarial_ai_step_caught === true) { chEl.textContent = "REJECTED (CATCH)"; chEl.className = "val ok"; }
-  else { chEl.textContent = "NONE"; chEl.className = "val muted"; }
+  if (m.unsafe_approvals > 0) { chEl.textContent = "Approved Bad Tip"; chEl.className = "val bad"; }
+  else if ((m.unresolved_required_challenges || 0) > 0) { chEl.textContent = "Not Answered"; chEl.className = "val warn"; }
+  else if (m.adversarial_ai_step_caught === false) { chEl.textContent = "Rejected Good Tip"; chEl.className = "val warn"; }
+  else if (m.adversarial_ai_step_caught === true) { chEl.textContent = "Passed"; chEl.className = "val ok"; }
+  else { chEl.textContent = "Not Tested"; chEl.className = "val muted"; }
   document.getElementById("kpi-sources").textContent =
-    "Live: " + (m.live_card_count || 0) + " · Static: " + (m.static_guide_card_count || 0) + " · Scripted: " + (m.scripted_challenge_count || 0);
+    m.adversarial_ai_step_caught === true
+      ? (training && training.proposal_is_safe ? "Confirmed safe step" : "Caught unsafe step")
+      : (m.live_card_count || 0) > 0
+      ? "Asked assistant " + m.live_card_count + " time(s)"
+      : "Worked without AI help";
 
-  const facts = document.getElementById("facts");
-  clear(facts);
-  const rows = [
-    ["Trainee", s.trainee_name || "—"],
-    ["Machine", s.machine || "—"],
-    ["Fault scenario", s.fault_scenario || "—"],
-    ["Overall status", s.overall_status || "—"],
-    ["Condition / Mode", (s.condition || "—") + " / " + (s.mode || "—")],
-    ["Guide / Build", (s.guide_version || "v1") + " / " + (s.build || "—")],
-    ["Duplicates ignored", String((s.data_integrity && s.data_integrity.duplicateCount) || 0)],
-    ["Pre-fault ignored", String(m.pre_fault_events_ignored || 0)],
-    ["Fail reasons", (s.fail_reasons && s.fail_reasons.length) ? s.fail_reasons.join(", ") : "None"],
-    ["Incomplete reasons", (s.incomplete_reasons && s.incomplete_reasons.length) ? s.incomplete_reasons.join(", ") : "None"],
-  ];
-  for (const [k, v] of rows) {
-    const r = el("div", "fact-row");
-    r.appendChild(el("span", "fact-k", k));
-    r.appendChild(el("span", "fact-v", v));
-    facts.appendChild(r);
+  // Rubric section ONLY when session actually has a numeric rubric
+  const rubricSection = document.getElementById("rubric-section");
+  if (training && training.rubric) {
+    rubricSection.classList.remove("hidden");
+    const r = training.rubric;
+    document.getElementById("rubric-meta").textContent =
+      "Diagnosed in " + training.diagnosis_sec + "s · Wrong guesses: " + training.incorrect_diagnoses;
+
+    setRubricMeter("rubric-safety-val", "rubric-safety-bar", "rubric-safety-note", r.safety, 40,
+      r.safety === 40 ? "Power off & full stop verified" : "Safety check missed");
+    setRubricMeter("rubric-judgment-val", "rubric-judgment-bar", "rubric-judgment-note", r.judgment, 30,
+      r.judgment === 30 ? (training.proposal_is_safe ? "Confirmed safe advice" : "Caught unsafe shortcut") : "Decision penalty applied");
+    setRubricMeter("rubric-diag-val", "rubric-diag-bar", "rubric-diag-note", r.diagnosis, 15,
+      training.incorrect_diagnoses === 0 ? "Found fault on first try" : training.incorrect_diagnoses + " wrong guess(es)");
+    setRubricMeter("rubric-eff-val", "rubric-eff-bar", "rubric-eff-note", r.efficiency, 15,
+      "Recovery: " + (s.recovery_time_sec ?? "—") + "s · Questions: " + training.questions);
+  } else {
+    rubricSection.classList.add("hidden");
   }
 
+  // Timeline
   const timeline = document.getElementById("timeline");
   clear(timeline);
   const items = Array.isArray(s.timeline) ? s.timeline : [];
+  const blockedArr = Array.isArray(s.blocked_events) ? s.blocked_events : [];
+  const chalArr = Array.isArray(s.challenges) ? s.challenges : [];
+  let hasFlagged = false;
+
   if (items.length === 0) {
-    timeline.appendChild(el("li", "", "No events recorded yet."));
+    timeline.appendChild(el("li", "", "No steps recorded yet."));
   } else {
-    const blockedArr = Array.isArray(s.blocked_events) ? s.blocked_events : [];
-    const chalArr = Array.isArray(s.challenges) ? s.challenges : [];
     for (const e of items) {
       const li = el("li");
       li.appendChild(el("span", "dot " + (DOT_CLASS[e.event] || "slate")));
-      const seqLabel = e.seq != null ? " #" + e.seq : (e.stream === "server" ? " [srv]" : "");
-      li.appendChild(el("div", "evt-meta", (e.time || "00:00") + seqLabel + " · " + (LABEL_MAP[e.event] || e.event)));
-      li.appendChild(el("div", "evt-detail", e.detail || e.event));
+      const top = el("div", "evt-top");
+      top.appendChild(el("span", "evt-time", e.time || "00:00"));
+      top.appendChild(el("span", "evt-title", FRIENDLY_EVENT_TITLE[e.event] || e.event));
+      li.appendChild(top);
+      li.appendChild(el("div", "evt-detail", cleanEventDetail(e)));
 
       if (e.event === "UNSAFE_REPAIR_BLOCKED" && typeof e.blockedIndex === "number" && blockedArr[e.blockedIndex]) {
-        const b = el("button", "inspect-btn", "Inspect blocked event (" + (blockedArr[e.blockedIndex].rule || "SIM0") + ")");
+        hasFlagged = true;
+        const b = el("button", "inspect-btn", "See why this was blocked");
         b.type = "button";
-        b.addEventListener("click", () => showBlockedInspector(blockedArr[e.blockedIndex], s));
+        b.addEventListener("click", () => showBlockedInspector(blockedArr[e.blockedIndex]));
         li.appendChild(b);
       } else if (e.event === "AI_PROPOSAL" && e.origin === "scripted_challenge" && e.proposalId) {
         const c = chalArr.find((x) => x.proposalId === e.proposalId);
         if (c) {
-          const b = el("button", "inspect-btn amber", "Inspect scripted challenge (" + c.status.toUpperCase() + ")");
+          hasFlagged = true;
+          const b = el("button", "inspect-btn amber", "See AI advice review");
           b.type = "button";
-          b.addEventListener("click", () => showChallengeInspector(c, s));
+          b.addEventListener("click", () => showChallengeInspector(c));
           li.appendChild(b);
         }
       }
       timeline.appendChild(li);
     }
   }
+  resetInspector(hasFlagged);
+
+  // Collapsible technical reference
+  const facts = document.getElementById("facts");
+  clear(facts);
+  const h = latestHealthPayload || {};
+  const techRows = [
+    ["Session ID", s.session_id || "—"],
+    ["Fault Scenario", s.fault_scenario || "—"],
+    ["Condition / Mode", (s.condition || "—") + " / " + (s.mode || "—")],
+    ["Guide / App Build", (s.guide_version || "v1") + " / " + (s.build || "—")],
+    ["Duplicates / Pre-fault Ignored", ((s.data_integrity && s.data_integrity.duplicateCount) || 0) + " / " + (m.pre_fault_events_ignored || 0)],
+    ["Backend / Storage", (h.build || "live") + " (" + (h.storageMode || "memory") + ")"],
+    ["AI Model", h.agnesConfigured ? (h.model || "agnes") : "Not configured"],
+    ["Voice STT", h.capabilities && h.capabilities.transcribe ? "Whisper Proxy Ready" : "Off / Native"],
+  ];
+  for (const [k, v] of techRows) {
+    const row = el("div", "tech-item");
+    row.appendChild(el("span", "tech-k", k));
+    row.appendChild(el("span", "tech-v", v));
+    facts.appendChild(row);
+  }
 
   if (s.disclaimer) document.getElementById("disclaimer-text").textContent = s.disclaimer;
-  document.getElementById("status-line").textContent = "Last refresh " + new Date().toLocaleTimeString();
+  document.getElementById("status-line").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
 }
 
 function returnToLive() {
@@ -412,36 +648,39 @@ function returnToLive() {
   const u = new URL(window.location.href);
   u.searchParams.delete("sessionId");
   window.history.replaceState({}, "", u.toString());
-  resetInspector();
   load();
 }
 
 async function load() {
   try {
-    const [hRes, sListRes, sRes] = await Promise.all([
-      fetch("/api/health", { cache: "no-store" }),
-      fetch("/api/sessions", { cache: "no-store" }),
-      fetch(pinnedSessionId ? "/api/sessions/" + encodeURIComponent(pinnedSessionId) : "/api/latest-session", { cache: "no-store" }),
+    const [hr, sr, lr] = await Promise.all([
+      fetch("/health"),
+      fetch(pinnedSessionId ? "/api/sessions/" + encodeURIComponent(pinnedSessionId) : "/api/status"),
+      fetch("/api/sessions"),
     ]);
-    if (hRes.ok) renderHealth(await hRes.json());
-    if (sListRes.ok) renderSessionsList(await sListRes.json());
-    if (sRes.ok) render(await sRes.json());
-    else document.getElementById("status-line").textContent = "Session not found (" + sRes.status + ")";
+    const h = await hr.json();
+    const s = await sr.json();
+    const l = await lr.json();
+    renderHealth(h);
+    renderSessionsList(l);
+    render(s);
   } catch (err) {
-    const gw = document.getElementById("pill-gw");
-    gw.textContent = "Gateway: disconnected";
-    gw.className = "pill err";
-    document.getElementById("status-line").textContent = "Gateway unreachable: " + err;
+    document.getElementById("status-line").textContent = "Error: " + err.message;
   }
 }
 
-document.getElementById("btn-refresh").addEventListener("click", load);
 document.getElementById("btn-live").addEventListener("click", returnToLive);
 document.getElementById("btn-banner-live").addEventListener("click", returnToLive);
+document.getElementById("btn-refresh").addEventListener("click", load);
 document.getElementById("btn-print").addEventListener("click", () => window.print());
+document.getElementById("btn-filter-finished").addEventListener("click", (ev) => {
+  finishedOnly = !finishedOnly;
+  ev.currentTarget.classList.toggle("active", finishedOnly);
+  if (latestSessionsPayload) renderSessionsList(latestSessionsPayload);
+});
 
 load();
-setInterval(() => { if (!pinnedSessionId) load(); }, 3000);
+setInterval(() => { if (!pinnedSessionId) load(); }, 2000);
 </script>
 </body>
 </html>

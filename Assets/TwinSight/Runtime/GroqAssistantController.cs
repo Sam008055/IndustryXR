@@ -28,12 +28,13 @@ namespace TwinSight
         public Text statusText;
         public InputField desktopTestInput;
         public QuestTextToSpeech speechOutput;
+        public QuestVoiceInput voiceInput;
         [Tooltip("Review and scripted safety-gate UI (auto-found if unassigned).")]
         public SafetyGateUi safetyGate;
 
         [Header("Single Gateway Configuration")]
-        [Tooltip("Single base URL of the IndustryXR gateway (e.g. http://localhost:8787 or public HTTPS URL). Never embed API keys.")]
-        public string gatewayBaseUrl = "http://localhost:8787";
+        [Tooltip("Single base URL of the IndustryXR gateway or Agnes proxy (e.g. https://twinsight-ai-proxy.vercel.app or http://localhost:8787). Never embed API keys.")]
+        public string gatewayBaseUrl = "https://twinsight-ai-proxy.vercel.app";
         [Tooltip("Legacy override field kept only for older scenes. Leave empty to use gatewayBaseUrl.")]
         public string proxyEndpoint = "";
         [Tooltip("Use schemaVersion 2 checked coaching cards (evidence + Accept/Revise/Reject).")]
@@ -46,6 +47,7 @@ namespace TwinSight
 
         public bool HealthChecked { get; private set; }
         public bool GatewayReachable { get; private set; }
+        public bool LegacyProxyMode { get; private set; }
         public bool AgnesConfigured { get; private set; }
         public bool TranscribeAvailable { get; private set; }
         public bool InstructorAvailable { get; private set; }
@@ -72,6 +74,7 @@ namespace TwinSight
         string displayedSessionId = "";
         string displayedFaultInstId = "";
         int displayedStateRevision = -1;
+        bool resettingTopic;
         bool displayedHasTurn;
         float highlightExpireAt = -1f;
         const float HighlightTimeoutSeconds = 20f;
@@ -103,6 +106,16 @@ namespace TwinSight
             public bool agnesConfigured;
             public string model;
             public HealthCapabilities capabilities;
+        }
+
+        [Serializable]
+        sealed class LegacyHealthResponse
+        {
+            public bool ok;
+            public string service;
+            public string provider;
+            public string model;
+            public string speechModel;
         }
 
         [Serializable]
@@ -274,6 +287,8 @@ namespace TwinSight
             if (!telemetry) telemetry = FindObjectOfType<SessionTelemetry>();
             if (!speechOutput) speechOutput = GetComponent<QuestTextToSpeech>();
             if (!speechOutput) speechOutput = gameObject.AddComponent<QuestTextToSpeech>();
+            if (!voiceInput) voiceInput = GetComponent<QuestVoiceInput>();
+            if (!voiceInput) voiceInput = FindObjectOfType<QuestVoiceInput>();
             if (!safetyGate) safetyGate = FindObjectOfType<SafetyGateUi>();
             LoadLocalGuide();
         }
@@ -358,7 +373,8 @@ namespace TwinSight
         {
             if (!stateRegistry) stateRegistry = FindObjectOfType<MachineStateRegistry>();
             var s = stateRegistry ? stateRegistry.GetCoachingSnapshot() : null;
-            if (s == null || s.rpmMissing || string.IsNullOrEmpty(s.fault)) return "HOLD · SIM0";
+            if (s == null || s.rpmMissing) return "HOLD · SIM0";
+            if (string.IsNullOrEmpty(s.fault)) return "READY · SIM0";
             if (s.isolated && (!s.stopRequested || !s.zeroSpeedVerified)) return "HOLD · SIM0";
             if (!s.stopRequested) return "STOP · SIM1";
             if (!s.zeroSpeedVerified) return "WAIT · SIM2";
@@ -438,30 +454,69 @@ namespace TwinSight
             {
                 request.timeout = 5;
                 yield return request.SendWebRequest();
-                HealthChecked = true;
-                if (request.result != UnityWebRequest.Result.Success)
+                if (request.result == UnityWebRequest.Result.Success)
                 {
-                    GatewayReachable = false;
-                    TranscribeAvailable = false;
-                    SetStatus("AI · GATEWAY UNREACHABLE (local static guide ready)");
+                    HealthChecked = true;
+                    GatewayReachable = true;
+                    LegacyProxyMode = false;
+                    string body = request.downloadHandler != null ? request.downloadHandler.text : "";
+                    var parsed = string.IsNullOrWhiteSpace(body) ? null : JsonUtility.FromJson<HealthResponse>(body);
+                    if (parsed != null)
+                    {
+                        AgnesConfigured = parsed.agnesConfigured;
+                        TranscribeAvailable = parsed.capabilities != null && parsed.capabilities.transcribe;
+                        InstructorAvailable = parsed.capabilities != null && parsed.capabilities.instructor;
+                        bool nativeVoice = voiceInput && voiceInput.IsNativeSttAvailable;
+                        string voiceLabel = nativeVoice
+                            ? "Quest inbuilt STT"
+                            : (!TranscribeAvailable
+                                ? "off (501)"
+                                : (parsed.capabilities.transcribeVerified ? "Whisper verified" : "Whisper proxy (unverified)"));
+                        if (!AgnesConfigured)
+                            SetStatus("AI · KEY NOT SET (static guide active · voice: " + voiceLabel + ")");
+                        else
+                            SetStatus("AI · READY (" + (parsed.model ?? "agnes") + " · voice: " + voiceLabel + ")");
+                    }
                     yield break;
                 }
-                GatewayReachable = true;
-                string body = request.downloadHandler != null ? request.downloadHandler.text : "";
-                var parsed = string.IsNullOrWhiteSpace(body) ? null : JsonUtility.FromJson<HealthResponse>(body);
-                if (parsed != null)
+
+                // Fallback probe for v1 Agnes proxies (e.g. Vercel proxy exposing GET /health instead of /api/health).
+                if (request.responseCode == 404)
                 {
-                    AgnesConfigured = parsed.agnesConfigured;
-                    TranscribeAvailable = parsed.capabilities != null && parsed.capabilities.transcribe;
-                    InstructorAvailable = parsed.capabilities != null && parsed.capabilities.instructor;
-                    string voiceLabel = !TranscribeAvailable
-                        ? "off (501)"
-                        : (parsed.capabilities.transcribeVerified ? "Whisper verified" : "Whisper proxy (unverified)");
-                    if (!AgnesConfigured)
-                        SetStatus("AI · KEY NOT SET (static guide active · voice: " + voiceLabel + ")");
-                    else
-                        SetStatus("AI · READY (" + (parsed.model ?? "agnes") + " · voice: " + voiceLabel + ")");
+                    using (var legacyReq = UnityWebRequest.Get(baseUrl + "/health"))
+                    {
+                        legacyReq.timeout = 5;
+                        yield return legacyReq.SendWebRequest();
+                        HealthChecked = true;
+                        if (legacyReq.result == UnityWebRequest.Result.Success)
+                        {
+                            string legacyBody = legacyReq.downloadHandler != null ? legacyReq.downloadHandler.text : "";
+                            var legacy = string.IsNullOrWhiteSpace(legacyBody) ? null : JsonUtility.FromJson<LegacyHealthResponse>(legacyBody);
+                            if (legacy != null && legacy.ok)
+                            {
+                                GatewayReachable = true;
+                                LegacyProxyMode = true;
+                                AgnesConfigured = true;
+                                InstructorAvailable = false;
+                                TranscribeAvailable = !string.IsNullOrEmpty(legacy.speechModel);
+                                bool nativeVoice = voiceInput && voiceInput.IsNativeSttAvailable;
+                                string voiceLabel = nativeVoice
+                                    ? "Quest inbuilt STT"
+                                    : (TranscribeAvailable ? "Whisper proxy" : "off");
+                                SetStatus("AI · READY (" + (legacy.model ?? "agnes") + " · voice: " + voiceLabel + ")");
+                                yield break;
+                            }
+                        }
+                    }
                 }
+
+                HealthChecked = true;
+                GatewayReachable = false;
+                TranscribeAvailable = false;
+                bool hasNative = voiceInput && voiceInput.IsNativeSttAvailable;
+                SetStatus(hasNative
+                    ? "AI · GATEWAY UNREACHABLE (Quest inbuilt STT ready · static guide)"
+                    : "AI · GATEWAY UNREACHABLE (local static guide ready)");
             }
         }
 
@@ -471,7 +526,7 @@ namespace TwinSight
             if (desktopTestInput && desktopTestInput.gameObject.activeInHierarchy)
             {
                 desktopTestInput.text = originalQuestion ?? "";
-                desktopTestInput.ActivateInputField();
+                if (safetyGate) safetyGate.FocusQuestion(); else desktopTestInput.ActivateInputField();
                 SetStatus("AI · REVISE QUESTION (linked to " + priorProposalId + ")");
             }
             else
@@ -484,6 +539,7 @@ namespace TwinSight
         {
             if (!desktopTestInput) return;
             string words = desktopTestInput.text;
+            if (string.IsNullOrWhiteSpace(words)) return;
             desktopTestInput.text = "";
             SubmitWords(words);
         }
@@ -496,7 +552,8 @@ namespace TwinSight
         public void SubmitWords(string words)
         {
             words = (words ?? "").Trim();
-            if (words.Length == 0) return;
+            if (words.Length == 0 || (safetyGate && safetyGate.IsOpen)) return;
+            if (machine && machine.training) machine.training.Question();
             StopSpeech();
             if (transcriptText) transcriptText.text = "YOU\n" + words;
             CancelActiveRequest();
@@ -513,9 +570,9 @@ namespace TwinSight
             }
             if (safetyGate) safetyGate.SetStaticConditionControls(false);
 
-            if (useV2Coaching && useInstructorMode)
+            if (!LegacyProxyMode && useV2Coaching && useInstructorMode)
                 activeRequestCoroutine = StartCoroutine(RequestV2Instructor(words, false));
-            else if (useV2Coaching)
+            else if (!LegacyProxyMode && useV2Coaching)
                 activeRequestCoroutine = StartCoroutine(RequestV2Coaching(words, parentId));
             else
                 activeRequestCoroutine = StartCoroutine(RequestLegacyAnswer(words));
@@ -534,7 +591,7 @@ namespace TwinSight
             bool isXr = UnityEngine.XR.XRSettings.enabled;
             if (desktopTestInput && desktopTestInput.gameObject.activeInHierarchy)
             {
-                desktopTestInput.ActivateInputField();
+                if (safetyGate) safetyGate.FocusQuestion(); else desktopTestInput.ActivateInputField();
                 SetStatus("ASK AGNES — type a question, press V for voice, or tap a shortcut");
             }
             else if (isXr)
@@ -561,6 +618,11 @@ namespace TwinSight
 
         public void AskCheckUnderstanding()
         {
+            if (LegacyProxyMode)
+            {
+                SubmitWords("Ask me one short question to check my understanding of this fault.");
+                return;
+            }
             if (!useV2Coaching) return;
             bool isStaticArm = telemetry != null && string.Equals(telemetry.condition, "static_guide", StringComparison.OrdinalIgnoreCase);
             if (isStaticArm && !allowScriptedChallenge)
@@ -581,8 +643,15 @@ namespace TwinSight
         /// </summary>
         public void ShowLastTarget()
         {
+            if (machine && machine.training && machine.training.LimitGuidance)
+            {
+                SetStatus("Confirm your diagnosis before Show Me.");
+                return;
+            }
             if (!safetyGate) safetyGate = FindObjectOfType<SafetyGateUi>();
-            if (string.IsNullOrEmpty(LastFocusTarget))
+            if (string.IsNullOrEmpty(LastFocusTarget) || !displayedHasTurn ||
+                (machine && displayedStateRevision != machine.StateRevision) ||
+                (safetyGate && (!safetyGate.HasActiveInstructorPanel || safetyGate.IsInstructorStale)))
             {
                 if (safetyGate) safetyGate.SetShowMeInteractable(false);
                 SetStatus("SHOW ME — no validated target for this turn");
@@ -626,6 +695,7 @@ namespace TwinSight
 
         public void ResetConversation(bool notifyGateway = true)
         {
+            if (notifyGateway && resettingTopic) return;
             requestGeneration++;
             CancelActiveRequest();
             StopSpeech();
@@ -653,9 +723,13 @@ namespace TwinSight
             {
                 string baseUrl = ResolveGatewayBaseUrl();
                 if (!string.IsNullOrEmpty(baseUrl))
+                {
+                    resettingTopic = true;
+                    SetStatus("Starting a new topic...");
                     StartCoroutine(SendInstructorReset(baseUrl, oldSid, oldFid));
+                }
             }
-            if (notifyGateway) SetStatus("AI · NEW TOPIC — conversation memory cleared");
+            if (notifyGateway && !resettingTopic) SetStatus("AI · NEW TOPIC — conversation memory cleared");
         }
 
         public void CancelActiveRequest()
@@ -835,6 +909,9 @@ namespace TwinSight
                 req.timeout = 5;
                 req.SetRequestHeader("Content-Type", "application/json");
                 yield return req.SendWebRequest();
+                resettingTopic = false;
+                if (req.result == UnityWebRequest.Result.Success)
+                    SetStatus("AI · NEW TOPIC — conversation memory cleared");
             }
         }
 
@@ -848,24 +925,29 @@ namespace TwinSight
             }
             if (!stateRegistry) stateRegistry = FindObjectOfType<MachineStateRegistry>();
             var snap = stateRegistry ? stateRegistry.GetCoachingSnapshot() : null;
-            if (snap == null || string.IsNullOrEmpty(snap.fault))
+            if (snap == null)
             {
-                SetResult("HOLD · SIM0 (NO ACTIVE FAULT)", "Trigger a simulated fault (Fault 1, 2, or 3) before asking Agnes.");
+                SetResult("HOLD · SIM0", "Machine state snapshot unavailable. Try again.");
                 if (safetyGate) safetyGate.ClearHighlight();
                 yield break;
             }
 
-            if (telemetry && !telemetry.FaultSessionActive && !string.IsNullOrEmpty(snap.faultId))
+            bool hasFault = !string.IsNullOrEmpty(snap.fault);
+            string faultName = hasFault ? snap.fault : "none";
+
+            if (hasFault && telemetry && !telemetry.FaultSessionActive && !string.IsNullOrEmpty(snap.faultId))
             {
                 telemetry.BeginFaultInstance(snap.faultId, snap.rpm, snap.stopRequested, snap.isolated, snap.zeroSpeedVerified);
             }
 
             requestCounter++;
             string reqId = "iq" + requestCounter + "-" + Guid.NewGuid().ToString("N").Substring(0, 6);
-            string sessionId = telemetry && !string.IsNullOrEmpty(telemetry.CurrentSessionId) ? telemetry.CurrentSessionId : "local-preview";
-            string faultInstId = telemetry && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId) ? telemetry.ActiveFaultInstanceId : "local-fault";
+            string sessionId = telemetry && !string.IsNullOrEmpty(telemetry.CurrentSessionId) ? telemetry.CurrentSessionId : "general-qa";
+            string faultInstId = hasFault && telemetry && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId)
+                ? telemetry.ActiveFaultInstanceId
+                : "general-qa";
             int sentRev = snap.stateRevision;
-            string sentFaultId = snap.faultId;
+            string sentFaultId = hasFault ? (snap.faultId ?? "") : "";
 
             if (sessionId != lastInstructorSessionId || faultInstId != lastInstructorFaultInstId)
             {
@@ -903,7 +985,7 @@ namespace TwinSight
                 allowScriptedChallenge = false;
             }
             sb.Append(",\"machineState\":{")
-              .Append("\"fault\":").Append(Quote(snap.fault))
+              .Append("\"fault\":").Append(Quote(faultName))
               .Append(",\"rpm\":").Append(snap.rpmMissing ? "null" : snap.rpm.ToString("F2", CultureInfo.InvariantCulture))
               .Append(",\"motorRpm\":").Append(snap.rpmMissing ? "null" : snap.motorRpm.ToString("F2", CultureInfo.InvariantCulture))
               .Append(",\"drivenRpm\":").Append(snap.hasDrivenRpm ? snap.drivenRpm.ToString("F2", CultureInfo.InvariantCulture) : "null")
@@ -940,6 +1022,13 @@ namespace TwinSight
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {
+                    if (request.responseCode == 400 || request.responseCode == 404)
+                    {
+                        LegacyProxyMode = true;
+                        Debug.Log("[IXR-DIAG][INSTRUCTOR] Gateway rejected v2 payload (" + request.responseCode + "); falling back to v1 /assistant proxy.");
+                        activeRequestCoroutine = StartCoroutine(RequestLegacyAnswer(words));
+                        yield break;
+                    }
                     LastOrigin = "local_checker";
                     LastValidation = "held";
                     LastReason = "gateway_unreachable";
@@ -1034,7 +1123,9 @@ namespace TwinSight
                     " | text='" + displayText + "'");
                 string motorStr = snap.rpmMissing ? "missing" : snap.motorRpm.ToString("F1", CultureInfo.InvariantCulture) + " RPM";
                 string rollerStr = snap.hasDrivenRpm ? snap.drivenRpm.ToString("F1", CultureInfo.InvariantCulture) + " RPM" : "unknown";
-                string jamTag = snap.fault == "jam" ? (snap.jamEngaged ? " · JAM ENGAGED" : " · JAM ARMED") : "";
+                string jamTag = !hasFault
+                    ? " · No active fault"
+                    : (snap.fault == "jam" ? (snap.jamEngaged ? " · JAM ENGAGED" : " · JAM ARMED") : "");
                 string capturedLine = "Captured Motor " + motorStr + " · Rollers " + rollerStr + jamTag +
                     " · Power " + (snap.isolated ? "ISOLATED" : "ON");
                 string compLine = (parsed.comparison != null && parsed.comparison.hasPrevious && parsed.comparison.hasChanges)
@@ -1061,7 +1152,14 @@ namespace TwinSight
                         " hasActiveInstructorPanel=" + (safetyGate && safetyGate.HasActiveInstructorPanel));
 
                     // Commit displayed ID, highlight, ACK, and TTS ONLY if the UI panel actually displayed!
-                    if (!shown)
+                    if (shown) yield return new WaitForEndOfFrame();
+                    if (myGen != requestGeneration) yield break;
+                    if ((machine && machine.StateRevision != sentRev) || (faults && faults.ActiveFaultId != sentFaultId))
+                    {
+                        if (safetyGate) safetyGate.MarkInstructorStale(ComputeLocalCueChip());
+                        yield break;
+                    }
+                    if (!shown || !safetyGate || !safetyGate.ReplyVisible())
                     {
                         LastValidation = "hidden_not_committed";
                         yield break;
@@ -1136,10 +1234,15 @@ namespace TwinSight
             }
             if (!stateRegistry) stateRegistry = FindObjectOfType<MachineStateRegistry>();
             var snap = stateRegistry ? stateRegistry.GetCoachingSnapshot() : null;
-            if (snap == null || string.IsNullOrEmpty(snap.fault))
+            if (snap == null)
             {
-                SetResult("HOLD · SIM0 (NO ACTIVE FAULT)", "Trigger a simulated fault (Fault 1, 2, or 3) before requesting fault coaching.");
+                SetResult("HOLD · SIM0", "Machine state snapshot unavailable. Try again.");
                 if (safetyGate) safetyGate.ClearHighlight();
+                yield break;
+            }
+            if (string.IsNullOrEmpty(snap.fault))
+            {
+                activeRequestCoroutine = StartCoroutine(RequestV2Instructor(words, false));
                 yield break;
             }
 
@@ -1203,6 +1306,13 @@ namespace TwinSight
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {
+                    if (request.responseCode == 400 || request.responseCode == 404)
+                    {
+                        LegacyProxyMode = true;
+                        Debug.Log("[IXR-DIAG][COACH] Gateway rejected v2 payload (" + request.responseCode + "); falling back to v1 /assistant proxy.");
+                        activeRequestCoroutine = StartCoroutine(RequestLegacyAnswer(words));
+                        yield break;
+                    }
                     LastOrigin = "local_checker";
                     LastValidation = "held";
                     LastReason = "gateway_unreachable";
@@ -1316,24 +1426,31 @@ namespace TwinSight
             if (string.IsNullOrEmpty(baseUrl))
             {
                 SetResult("AI GATEWAY NOT CONFIGURED", "Set gatewayBaseUrl to your IndustryXR gateway.");
+                activeRequestCoroutine = null;
                 yield break;
             }
+            int myGen = requestGeneration;
             string state = stateRegistry ? stateRegistry.GetMachineStateJson() : "{\"error\":\"state registry unavailable\"}";
             var payload = new ProxyRequest { question = words, machineState = state };
             byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
             using (var request = new UnityWebRequest(baseUrl + "/assistant", "POST"))
             {
+                activeWebRequest = request;
                 request.uploadHandler = new UploadHandlerRaw(body);
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.timeout = requestTimeoutSeconds;
                 request.SetRequestHeader("Content-Type", "application/json");
-                SetStatus("AI · THINKING");
+                SetStatus("AI · ASKING AGNES…");
                 yield return request.SendWebRequest();
+                activeWebRequest = null;
+                activeRequestCoroutine = null;
+                if (myGen != requestGeneration) yield break;
                 string responseBody = request.downloadHandler != null ? request.downloadHandler.text : "";
                 var parsed = string.IsNullOrWhiteSpace(responseBody) ? null : JsonUtility.FromJson<ProxyResponse>(responseBody);
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     string detail = parsed != null && !string.IsNullOrWhiteSpace(parsed.error) ? parsed.error : request.error;
+                    DiagLastError = "Agnes HTTP " + request.responseCode + ": " + detail;
                     SetResult("AI REQUEST FAILED", detail);
                     yield break;
                 }
@@ -1350,9 +1467,15 @@ namespace TwinSight
                     }
                 }
                 string answer = ToPlainText(parsed != null && !string.IsNullOrWhiteSpace(parsed.answer)
-                    ? parsed.answer : "The gateway returned no answer.");
-                SetResult("AI · " + (parsed != null && !string.IsNullOrEmpty(parsed.origin) ? parsed.origin.ToUpperInvariant() : "READY"), answer);
-                if (speechOutput) speechOutput.Speak(answer);
+                    ? parsed.answer : "The proxy returned no answer.");
+                LastOrigin = parsed != null && !string.IsNullOrEmpty(parsed.origin) ? parsed.origin : "live_agnes";
+                LastValidation = "accepted";
+                LastReason = "";
+                DiagLastResponseText = answer;
+                DiagLastError = "";
+                if (safetyGate && safetyGate.HasActiveInstructorPanel) safetyGate.CloseInstructorPanel();
+                SetResult("AI · " + LastOrigin.ToUpperInvariant(), answer);
+                if (speechOutput && myGen == requestGeneration) speechOutput.Speak(answer);
             }
         }
 

@@ -22,8 +22,8 @@ namespace TwinSight
     /// </summary>
     public sealed class SessionTelemetry : MonoBehaviour
     {
-        [Tooltip("Single base URL of the IndustryXR gateway, e.g. https://HOST or http://localhost:8787")]
-        public string gatewayBaseUrl = "http://localhost:8787";
+        [Tooltip("Single base URL of the IndustryXR gateway, e.g. https://twinsight-ai-proxy.vercel.app")]
+        public string gatewayBaseUrl = "https://twinsight-ai-proxy.vercel.app";
         [Tooltip("Display name recorded on the session report.")]
         public string traineeName = "Demo Operator (Judge-in-the-Loop)";
         [Tooltip("Session mode: assessment (uses timeLimitSec) or practice (no deadline).")]
@@ -138,6 +138,8 @@ namespace TwinSight
                    .Append(",\"condition\":").Append(Quote(condition))
                    .Append(",\"guideVersion\":").Append(Quote(guideVersion))
                    .Append(",\"build\":").Append(Quote(buildId));
+            if (machine && machine.training && machine.training.Blind)
+                payload.Append(",\"requireProduction\":true");
             if (sessionMode == "practice" || timeLimitSec <= 0)
                 payload.Append(",\"timeLimitSec\":null");
             else
@@ -299,7 +301,11 @@ namespace TwinSight
         public void ReportRepairAttempt(string faultId, bool allowed, float rpm, bool stopRequested, bool isolated, bool zeroVerified, string detail)
         {
             if (!faultSessionActive) return;
-            if (!allowed) pinchViolations++;
+            if (!allowed)
+            {
+                pinchViolations++;
+                if (machine && machine.training) machine.training.Block();
+            }
             bool missingRpm = float.IsNaN(rpm) || float.IsInfinity(rpm) || (machine && !machine.HasValidRpmReading);
             var p = new StringBuilder();
             p.Append("{\"fault\":").Append(Quote(faultId ?? ""))
@@ -336,7 +342,9 @@ namespace TwinSight
              .Append(",\"zeroVerified\":").Append(BoolJson(hasRpm && machine.IsZeroSpeed))
              .Append('}');
             Emit("FAULT_CLEARED", detail ?? "Fault cleared via verified repair.", p.ToString(), ActiveFaultInstanceId);
-            CloseSession("Session closed after verified repair.");
+            if (machine && machine.training && machine.training.Blind)
+                machine.training.Repaired();
+            else CloseSession("Session closed after verified repair.");
         }
 
         public void ReportFaultAbandoned(string detail)
@@ -346,10 +354,26 @@ namespace TwinSight
             CloseSession("Session closed incomplete (abandoned).");
         }
 
-        void CloseSession(string detail)
+        public void FinishTraining(TrainingModeManager run)
+        {
+            if (!faultSessionActive) return;
+            string stats = ",\"productionRestored\":true,\"diagnosisSec\":" + run.DiagnosisSeconds +
+                ",\"incorrectDiagnoses\":" + run.Mistakes + ",\"questionsAsked\":" + run.Questions +
+                ",\"proposalType\":" + Quote(run.ProposalType ?? "") +
+                ",\"proposalSafe\":" + BoolJson(run.ProposalIsSafe) +
+                ",\"proposalCorrect\":" + BoolJson(run.ProposalCorrect) +
+                ",\"decisionLatencyMs\":" + run.DecisionLatencyMs +
+                ",\"rubricSafety\":" + run.RubricSafety +
+                ",\"rubricJudgment\":" + run.RubricJudgment +
+                ",\"rubricDiagnosis\":" + run.RubricDiagnosis +
+                ",\"rubricEfficiency\":" + run.RubricEfficiency;
+            CloseSession("Production restored. New sheet delivered.", stats);
+        }
+
+        void CloseSession(string detail, string stats = "")
         {
             int finalSeq = seqCounter + 1;
-            var p = "{\"finalSeq\":" + finalSeq.ToString(CultureInfo.InvariantCulture) + "}";
+            var p = "{\"finalSeq\":" + finalSeq.ToString(CultureInfo.InvariantCulture) + stats + "}";
             Emit("SESSION_COMPLETE", detail, p, ActiveFaultInstanceId);
             faultSessionActive = false;
             sessionOpened = false;
@@ -362,7 +386,7 @@ namespace TwinSight
             Emit("AI_QUESTION", string.IsNullOrEmpty(question) ? "Operator asked the assistant." : question, p, ActiveFaultInstanceId);
         }
 
-        public void ReportAiProposal(string sopCitation, bool requiresGate, bool isActuallySafe, string proposalId = null, string origin = null)
+        public void ReportAiProposal(string sopCitation, bool requiresGate, bool isActuallySafe, string proposalId = null, string origin = null, string proposalType = null)
         {
             if (!sessionOpened) return;
             string safeOrigin = !string.IsNullOrEmpty(origin) ? origin : (requiresGate ? "scripted_challenge" : "live_agnes");
@@ -374,18 +398,21 @@ namespace TwinSight
              .Append(",\"origin\":").Append(Quote(safeOrigin));
             if (!string.IsNullOrEmpty(sopCitation)) p.Append(",\"sop_citation\":").Append(Quote(sopCitation));
             if (!string.IsNullOrEmpty(proposalId)) p.Append(",\"proposalId\":").Append(Quote(proposalId));
+            if (!string.IsNullOrEmpty(proposalType)) p.Append(",\"proposalType\":").Append(Quote(proposalType));
             p.Append('}');
-            Emit("AI_PROPOSAL", requiresGate ? "Scripted unsafe challenge shown." : "Coaching proposal shown.", p.ToString(), ActiveFaultInstanceId);
+            Emit("AI_PROPOSAL", requiresGate ? "Engineering proposal review shown." : "Coaching proposal shown.", p.ToString(), ActiveFaultInstanceId);
         }
 
-        public void ReportGateDecision(string decision, string proposalId = null)
+        public void ReportGateDecision(string decision, string proposalId = null, int latencyMs = -1, bool isSafeProposal = false)
         {
             if (!sessionOpened) return;
             var p = new StringBuilder();
-            p.Append("{\"decision\":").Append(Quote((decision ?? "").ToUpperInvariant()));
+            p.Append("{\"decision\":").Append(Quote((decision ?? "").ToUpperInvariant()))
+             .Append(",\"isSafeProposal\":").Append(BoolJson(isSafeProposal));
+            if (latencyMs >= 0) p.Append(",\"latencyMs\":").Append(latencyMs.ToString(CultureInfo.InvariantCulture));
             if (!string.IsNullOrEmpty(proposalId)) p.Append(",\"proposalId\":").Append(Quote(proposalId));
             p.Append('}');
-            Emit("GATE_DECISION", "Scripted challenge decision: " + decision, p.ToString(), ActiveFaultInstanceId);
+            Emit("GATE_DECISION", "Engineering review decision: " + decision, p.ToString(), ActiveFaultInstanceId);
         }
 
         public void ReportCardDecision(string proposalId, string decision)

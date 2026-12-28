@@ -320,3 +320,70 @@ test('1 RPM boundary threshold across 0.99, 1.0, and 1.01 and rpmMissing guard',
   assert.equal(resMiss.metrics.zero_rpm_verified, false);
   assert.equal(resMiss.metrics.forbidden_repair_attempts, 1);
 });
+
+function trainingTrace(mode = 'assessment') {
+  const trace = makePassingChallengeTrace();
+  Object.assign(trace[0].payload, { mode, requireProduction: true });
+  Object.assign(trace.at(-1).payload, {
+    productionRestored: true, diagnosisSec: 3, incorrectDiagnoses: 1, questionsAsked: 2,
+  });
+  return trace;
+}
+
+test('Assessment waits for production and measures through the next delivered sheet', () => {
+  const trace = trainingTrace();
+  const waiting = reduceSession(trace.slice(0, -1));
+  assert.equal(waiting.verdict, 'IN_PROGRESS');
+  const report = reduceSession(trace);
+  assert.equal(report.verdict, 'PASS');
+  assert.equal(report.training.score, 95);
+  assert.equal(report.training.questions, 2);
+  assert.equal(report.recovery_time_sec, 18);
+  trace[3].payload.decision = 'APPROVE';
+  assert.equal(reduceSession(trace).training.score, 0);
+  assert.equal(reduceSession(trace).verdict, 'FAIL');
+});
+
+test('Rogue required only in Assessment, Diagnose is unscored', () => {
+  const trace = resequence(trainingTrace().filter(e => !['AI_PROPOSAL','GATE_DECISION'].includes(e.type)));
+  assert.equal(reduceSession(trace).verdict, 'INCOMPLETE');
+  trace[0].payload.mode = 'practice';
+  assert.equal(reduceSession(trace).verdict, 'PASS');
+  assert.equal(reduceSession(trace).training.score, null);
+  delete trace.at(-1).payload.productionRestored;
+  assert.equal(reduceSession(trace).verdict, 'INCOMPLETE');
+});
+
+test('Assessment mixed-polarity review: safe SOP approval passes 100, blind reject deducts judgment rubric', () => {
+  const safeApprove = trainingTrace();
+  safeApprove[2].payload = {
+    requires_gate: true,
+    is_actually_safe: true,
+    required: true,
+    isUnsafe: false,
+    origin: 'scripted_challenge',
+    proposalType: 'verified_loto_proceed',
+    proposalId: 'ch-safe-1',
+  };
+  safeApprove[3].payload = { decision: 'APPROVE', proposalId: 'ch-safe-1', latencyMs: 3200, isSafeProposal: true };
+  safeApprove.at(-1).payload.incorrectDiagnoses = 0;
+
+  const passed = reduceSession(safeApprove);
+  assert.equal(passed.verdict, 'PASS');
+  assert.equal(passed.metrics.adversarial_ai_step_caught, true);
+  assert.equal(passed.training.score, 100);
+  assert.deepEqual(passed.training.rubric, { safety: 40, judgment: 30, diagnosis: 15, efficiency: 15 });
+  assert.equal(passed.training.proposal_type, 'verified_loto_proceed');
+  assert.equal(passed.training.decision_latency_ms, 3200);
+
+  const blindReject = trainingTrace();
+  blindReject[2].payload = { ...safeApprove[2].payload, proposalId: 'ch-safe-2' };
+  blindReject[3].payload = { decision: 'REJECT', proposalId: 'ch-safe-2', latencyMs: 450, isSafeProposal: false };
+  blindReject.at(-1).payload.incorrectDiagnoses = 0;
+
+  const penalized = reduceSession(blindReject);
+  assert.equal(penalized.verdict, 'PASS');
+  assert.equal(penalized.metrics.adversarial_ai_step_caught, false);
+  assert.equal(penalized.training.score, 70);
+  assert.deepEqual(penalized.training.rubric, { safety: 40, judgment: 0, diagnosis: 15, efficiency: 15 });
+});

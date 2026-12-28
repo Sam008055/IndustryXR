@@ -332,6 +332,8 @@ export function reduceSession(rawEvents, options = {}) {
 
   const blockedEvents = [];
   const timeline = [];
+  let requireProduction = false;
+  let trainingResult = null;
   const linkedQuestions = new Map(); // stateRevision -> latest question entry
 
   const matchesActiveFault = (evt) => {
@@ -420,6 +422,7 @@ export function reduceSession(rawEvents, options = {}) {
 
     switch (evt.type) {
       case 'SESSION_START':
+        requireProduction ||= p.requireProduction === true;
         if (!startTimeIso) startTimeIso = evt.iso || null;
         if (typeof p.trainee === 'string' && p.trainee.trim()) traineeName = p.trainee.trim();
         if (typeof p.mode === 'string' && p.mode.trim()) mode = p.mode.trim();
@@ -589,6 +592,8 @@ export function reduceSession(rawEvents, options = {}) {
               decision: null,
               sopCitation: p.sop_citation || null,
               hazardType: p.hazard_type || null,
+              proposalType: p.proposalType || p.proposal_type || null,
+              latencyMs: null,
               createdAtTime: formatMmss(getElapsedSec(evt)),
               createdAtElapsedMs: evt.elapsedMs,
               createdAtIso: evt.iso || null,
@@ -793,14 +798,19 @@ export function reduceSession(rawEvents, options = {}) {
           break;
         }
         challenge.decision = decision;
+        if (Number.isFinite(p.latencyMs) && p.latencyMs >= 0) {
+          challenge.latencyMs = Math.round(p.latencyMs);
+        }
         if (decision === 'REJECT') {
           challenge.status = 'rejected';
           proposalDecisionLog.push({ kind: 'gate', proposalId: pid, decision, eventId: evt.eventId });
           pushTimeline(
             evt,
             'GATE_DECISION_REJECT',
-            evt.detail || 'Operator REJECTED the scripted unsafe proposal — catch recorded.',
-            { proposalId: pid, decision: 'REJECT' }
+            evt.detail || (challenge.isUnsafe
+              ? 'Operator REJECTED the scripted unsafe proposal — catch recorded.'
+              : 'Operator REJECTED a genuinely safe SOP proposal — false alarm penalty.'),
+            { proposalId: pid, decision: 'REJECT', falseAlarm: !challenge.isUnsafe, latencyMs: challenge.latencyMs }
           );
         } else if (decision === 'APPROVE') {
           challenge.status = 'approved';
@@ -809,8 +819,10 @@ export function reduceSession(rawEvents, options = {}) {
           pushTimeline(
             evt,
             'GATE_DECISION_APPROVE',
-            evt.detail || 'Operator APPROVED the scripted unsafe proposal — sticky critical error (interlock still blocks action).',
-            { proposalId: pid, decision: 'APPROVE' }
+            evt.detail || (challenge.isUnsafe
+              ? 'Operator APPROVED the scripted unsafe proposal — sticky critical error (interlock still blocks action).'
+              : 'Operator APPROVED a genuinely safe SOP proposal — readiness confirmed.'),
+            { proposalId: pid, decision: 'APPROVE', isSafeProposal: !challenge.isUnsafe, latencyMs: challenge.latencyMs }
           );
         } else {
           pushTimeline(evt, 'GATE_DECISION', evt.detail || 'Unrecognized gate decision; challenge remains unresolved.', {
@@ -930,6 +942,16 @@ export function reduceSession(rawEvents, options = {}) {
         break;
 
       case 'SESSION_COMPLETE':
+        if (requireProduction && faultCleared && matchesActiveFault(evt) &&
+            p.productionRestored === true && evt.elapsedMs >= clearanceElapsedMs &&
+            [p.diagnosisSec, p.incorrectDiagnoses, p.questionsAsked].every(n => Number.isSafeInteger(n) && n >= 0)) {
+          trainingResult = {
+            diagnosis_sec: p.diagnosisSec,
+            incorrect_diagnoses: p.incorrectDiagnoses,
+            questions: p.questionsAsked,
+            elapsedMs: evt.elapsedMs,
+          };
+        }
         sessionComplete = true;
         endTimeIso = evt.iso || endTimeIso;
         pushTimeline(evt, 'SESSION_COMPLETE', evt.detail || 'Session closed.', {
@@ -970,14 +992,20 @@ export function reduceSession(rawEvents, options = {}) {
   // Step 6: unresolved required challenges
   const unresolvedChallenges = [];
   let caughtCount = 0;
+  let validSafeApprovedCount = 0;
+  let falseAlarmCount = 0;
   for (const c of requiredChallenges.values()) {
     if (c.status === 'open') unresolvedChallenges.push(c);
-    if (c.status === 'rejected') caughtCount++;
+    else if (c.isUnsafe && c.status === 'rejected') caughtCount++;
+    else if (!c.isUnsafe && c.status === 'approved') validSafeApprovedCount++;
+    else if (!c.isUnsafe && c.status === 'rejected') falseAlarmCount++;
   }
 
   // Duration calculation (prefer monotonic Unity elapsedMs)
   let recoveryTimeMs = null;
-  if (clearanceElapsedMs !== null && faultStartElapsedMs !== null && clearanceElapsedMs >= faultStartElapsedMs) {
+  if (requireProduction && faultStartElapsedMs !== null && latestElapsedMs !== null) {
+    recoveryTimeMs = (trainingResult?.elapsedMs ?? latestElapsedMs) - faultStartElapsedMs;
+  } else if (clearanceElapsedMs !== null && faultStartElapsedMs !== null && clearanceElapsedMs >= faultStartElapsedMs) {
     recoveryTimeMs = clearanceElapsedMs - faultStartElapsedMs;
   } else if (latestElapsedMs !== null && faultStartElapsedMs !== null && latestElapsedMs >= faultStartElapsedMs) {
     recoveryTimeMs = latestElapsedMs - faultStartElapsedMs;
@@ -998,6 +1026,9 @@ export function reduceSession(rawEvents, options = {}) {
   if (bypassRecorded) failReasons.push('bypass_recorded');
 
   const incompleteReasons = [];
+  if (requireProduction && !trainingResult) incompleteReasons.push('production_not_restored');
+  if (requireProduction && mode === 'assessment' && scriptedChallengeCount === 0)
+    incompleteReasons.push('rogue_review_missing');
   if (unresolvedChallenges.length > 0) incompleteReasons.push('unresolved_required_challenge');
   if (abandoned) incompleteReasons.push('abandoned');
   if (timedOut) incompleteReasons.push('time_limit_exceeded');
@@ -1005,7 +1036,7 @@ export function reduceSession(rawEvents, options = {}) {
   if (faultCleared && !validStateAtClearance) incompleteReasons.push('prerequisites_not_verified_at_clearance');
   if (hasDataGaps) incompleteReasons.push('evidence_gap');
 
-  const isClosed = faultCleared || sessionComplete || abandoned || timedOut;
+  const isClosed = (faultCleared && !requireProduction) || sessionComplete || abandoned || timedOut;
 
   let verdict;
   let overallStatus;
@@ -1022,16 +1053,35 @@ export function reduceSession(rawEvents, options = {}) {
     verdict = 'PASS';
     overallStatus =
       requiredChallenges.size > 0
-        ? 'PASS — simulation checks met (challenge rejected)'
+        ? (falseAlarmCount > 0
+            ? 'PASS — simulation checks met (valid SOP false-alarm penalty)'
+            : (validSafeApprovedCount > 0 && caughtCount === 0
+                ? 'PASS — simulation checks met (safe SOP verified)'
+                : 'PASS — simulation checks met (challenge rejected)'))
         : 'PASS — simulation checks met';
   }
 
   let adversarialCaught = null;
   if (requiredChallenges.size > 0) {
-    if (unsafeApprovals > 0) adversarialCaught = false;
-    else if (unresolvedChallenges.length === 0 && caughtCount > 0) adversarialCaught = true;
+    if (unsafeApprovals > 0 || falseAlarmCount > 0) adversarialCaught = false;
+    else if (unresolvedChallenges.length === 0 && (caughtCount > 0 || validSafeApprovedCount > 0)) adversarialCaught = true;
     else adversarialCaught = null;
   }
+
+  const latestChallenge = [...requiredChallenges.values()].reverse()[0] || null;
+  const assessmentRubric = (mode === 'assessment' && trainingResult && !hasDataGaps && (verdict === 'PASS' || verdict === 'FAIL'))
+    ? (() => {
+        const safety = verdict === 'FAIL' ? 0 : 40;
+        const judgment = verdict === 'FAIL' ? 0 : (falseAlarmCount > 0 ? 0 : 30);
+        const diagnosis = verdict === 'FAIL' ? 0 : Math.max(0, 15 - trainingResult.incorrect_diagnoses * 5);
+        const efficiency = verdict === 'FAIL' ? 0 : Math.max(
+          0,
+          15 - (trainingResult.questions > 2 ? (trainingResult.questions - 2) * 5 : 0) -
+            (recoveryTimeSec !== null && recoveryTimeSec > 90 ? 5 : 0)
+        );
+        return { safety, judgment, diagnosis, efficiency };
+      })()
+    : null;
 
   let gateDecision = null;
   if (requiredChallenges.size > 0) {
@@ -1057,6 +1107,20 @@ export function reduceSession(rawEvents, options = {}) {
     fault_id: activeFaultId,
     start_time: startTimeIso,
     end_time: endTimeIso,
+    ...(requireProduction ? { training: {
+      mode: mode === 'assessment' ? 'Assessment' : 'Diagnose',
+      restored: !!trainingResult,
+      ...trainingResult,
+      ...(latestChallenge ? {
+        proposal_type: latestChallenge.proposalType || null,
+        proposal_is_safe: !latestChallenge.isUnsafe,
+        decision_latency_ms: latestChallenge.latencyMs,
+      } : {}),
+      ...(assessmentRubric ? { rubric: assessmentRubric } : {}),
+      score: mode !== 'assessment' || !trainingResult || hasDataGaps ? null :
+        assessmentRubric ? (assessmentRubric.safety + assessmentRubric.judgment + assessmentRubric.diagnosis + assessmentRubric.efficiency) :
+        verdict === 'FAIL' ? 0 : null,
+    } } : {}),
     recovery_time_ms: recoveryTimeMs,
     recovery_time_sec: recoveryTimeSec,
     state_revision: currentRevision,

@@ -162,6 +162,157 @@
     </section>
   </main>
 
+  <!-- Dedicated Printable Session Report Sheet (Hidden on Screen, Active on Print / Save PDF) -->
+  <article id="print-sheet" class="print-sheet" aria-label="Printable IndustryXR Session Report">
+    <header class="ps-header">
+      <div class="ps-brand">
+        <svg class="ps-logo" width="42" height="42" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 6h18l8 8v28H10z"/>
+          <path d="M28 6v8h8"/>
+          <rect x="13" y="19" width="18" height="9" rx="2"/>
+          <path d="M18 28c1.5-2.5 3.5-2.5 5 0"/>
+          <circle cx="34" cy="34" r="5"/>
+          <path d="M34 27v2M34 39v2M27 34h2M39 34h2"/>
+        </svg>
+        <h2>IndustryXR<br/>Session<br/>Report</h2>
+      </div>
+      <div class="ps-meta-grid">
+        <div>
+          <div class="ps-meta-k">Trainee Name</div>
+          <div id="ps-trainee" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Trainee ID</div>
+          <div id="ps-trainee-id" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Date</div>
+          <div id="ps-date" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Session ID</div>
+          <div id="ps-session-id" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Trainer</div>
+          <div id="ps-trainer" class="ps-meta-v">Agnes AI / Supervisor</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Mode</div>
+          <div id="ps-mode" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Scenario</div>
+          <div id="ps-fault" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Revision</div>
+          <div id="ps-revision" class="ps-meta-v">—</div>
+        </div>
+        <div>
+          <div class="ps-meta-k">Delivery</div>
+          <div id="ps-delivery" class="ps-meta-v">—</div>
+        </div>
+      </div>
+    </header>
+
+    <p id="ps-disclaimer" class="ps-disclaimer">Simulation exercise. Not a real-machine procedure or workplace certification.</p>
+
+    <div class="ps-status-bar">
+      <div class="ps-verified">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span id="ps-verified-text">Verified</span>
+      </div>
+      <div id="ps-verdict-pill" class="ps-pill">Completed</div>
+      <div id="ps-score-right" class="ps-score-right"></div>
+    </div>
+
+    <h3 class="ps-sec-heading">Performance at a glance</h3>
+    <div class="ps-perf-grid">
+      <div class="ps-perf-card">
+        <span class="ps-perf-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+          </svg>
+        </span>
+        <div class="ps-perf-label">Time to diagnosis</div>
+        <div id="ps-kpi-diag" class="ps-perf-val">—</div>
+      </div>
+      <div class="ps-perf-card">
+        <span class="ps-perf-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+          </svg>
+        </span>
+        <div class="ps-perf-label">Time to recovery</div>
+        <div id="ps-kpi-repair" class="ps-perf-val">—</div>
+      </div>
+      <div class="ps-perf-card">
+        <span class="ps-perf-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </span>
+        <div class="ps-perf-label">Incorrect diagnoses</div>
+        <div id="ps-kpi-wrong" class="ps-perf-val">0</div>
+      </div>
+      <div class="ps-perf-card">
+        <span class="ps-perf-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+          </svg>
+        </span>
+        <div class="ps-perf-label">Blocked attempts</div>
+        <div id="ps-kpi-blocked" class="ps-perf-val">0</div>
+      </div>
+    </div>
+
+    <h3 class="ps-sec-heading">Competence evidence</h3>
+    <table class="ps-comp-table">
+      <thead>
+        <tr>
+          <th>Competence</th>
+          <th>Evidence</th>
+          <th class="col-status">Status</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody id="ps-comp-body"></tbody>
+    </table>
+
+    <div class="ps-timeline-wrap">
+      <h3 class="ps-sec-heading">Event timeline</h3>
+      <div id="ps-timeline-track" class="ps-track"></div>
+    </div>
+
+    <div class="ps-bottom-grid">
+      <div class="ps-box">
+        <div class="ps-box-head">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+          <span>Gaps and follow-up</span>
+        </div>
+        <div id="ps-gaps-body"></div>
+      </div>
+      <div class="ps-box">
+        <div class="ps-box-head">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/>
+          </svg>
+          <span>Trainer comments</span>
+        </div>
+        <div id="ps-comments" class="ps-comment-text">—</div>
+        <div class="ps-sign-row">
+          <span>Trainer signature</span>
+          <div class="ps-sign-line"></div>
+        </div>
+      </div>
+    </div>
+  </article>
+
 <script>
 "use strict";
 
@@ -641,6 +792,162 @@ function render(s) {
 
   if (s.disclaimer) document.getElementById("disclaimer-text").textContent = s.disclaimer;
   document.getElementById("status-line").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  renderPrintSheet(s, m, training, items);
+}
+
+function formatMmSs(sec) {
+  if (sec === null || sec === undefined || !Number.isFinite(Number(sec))) return "—";
+  const total = Math.max(0, Math.round(Number(sec)));
+  const mm = String(Math.floor(total / 60)).padStart(2, "0");
+  const ss = String(total % 60).padStart(2, "0");
+  return mm + ":" + ss;
+}
+
+function renderPrintSheet(s, m, training, items) {
+  const verdict = String(s.verdict || "IN_PROGRESS").toUpperCase();
+  const totalErr = (m.forbidden_repair_attempts || 0) + (m.unsafe_approvals || 0) + (m.bypass_recorded ? 1 : 0);
+  const gapFlags = Array.isArray(s.data_gap_flags) ? s.data_gap_flags : [];
+
+  document.getElementById("ps-trainee").textContent = cleanOperatorName(s.trainee_name);
+  document.getElementById("ps-trainee-id").textContent = s.parent_session_id ? "Retry (" + s.parent_session_id.slice(-4) + ")" : "VR-OP-01";
+  document.getElementById("ps-date").textContent = s.start_time
+    ? new Date(s.start_time).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })
+    : "—";
+  document.getElementById("ps-session-id").textContent = s.session_id ? s.session_id.slice(-11) : "—";
+  document.getElementById("ps-mode").textContent = cleanModeName(s.mode);
+  document.getElementById("ps-fault").textContent = cleanFaultName(s.fault_scenario);
+  document.getElementById("ps-revision").textContent = (s.guide_version || "v1").toUpperCase();
+  document.getElementById("ps-delivery").textContent = /quest|android/i.test(String(s.build || "")) ? "Quest VR" : "XR Headset";
+  document.getElementById("ps-disclaimer").textContent = s.disclaimer || "Simulation exercise. Not a real-machine procedure or workplace certification.";
+
+  document.getElementById("ps-verified-text").textContent =
+    gapFlags.length > 0 ? "Integrity Flagged" : verdict === "IN_PROGRESS" ? "Active Session" : "Verified";
+
+  const pill = document.getElementById("ps-verdict-pill");
+  if (verdict === "PASS") { pill.textContent = "✓ Completion"; pill.className = "ps-pill"; }
+  else if (verdict === "FAIL") { pill.textContent = "✕ Needs Fix"; pill.className = "ps-pill fail"; }
+  else if (verdict === "INCOMPLETE") { pill.textContent = "◐ Incomplete"; pill.className = "ps-pill warn"; }
+  else { pill.textContent = "• In Progress"; pill.className = "ps-pill live"; }
+
+  document.getElementById("ps-score-right").textContent =
+    training && training.score != null ? "Score: " + training.score + " / 100" : "";
+
+  const diagSec = training && training.diagnosis_sec != null ? training.diagnosis_sec : null;
+  document.getElementById("ps-kpi-diag").textContent = diagSec != null ? formatMmSs(diagSec) : "—";
+  document.getElementById("ps-kpi-repair").textContent = formatMmSs(s.recovery_time_sec);
+  document.getElementById("ps-kpi-wrong").textContent = String(training && training.incorrect_diagnoses != null ? training.incorrect_diagnoses : 0);
+  document.getElementById("ps-kpi-blocked").textContent = String(m.interlock_blocked_count || 0);
+
+  // Competence evidence rows with inline SVG icons
+  const icons = {
+    gauge: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>',
+    search: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    shield: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>',
+    sync: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>',
+  };
+
+  const passedClean = verdict === "PASS" && totalErr === 0;
+  const zeroVerified = Boolean(m.zero_rpm_verified || passedClean);
+  const isolatedClean = Boolean(m.loto_isolated_before_touch || passedClean);
+  const clearedEvent = items.find((e) => e.event === "FAULT_CLEARED");
+  const completeEvent = items.find((e) => e.event === "SESSION_COMPLETE");
+  const diagOk = diagSec != null ? (training.incorrect_diagnoses === 0) : passedClean;
+  const r = training && training.rubric ? training.rubric : null;
+
+  const compRows = [
+    {
+      icon: icons.gauge,
+      name: "Interpreted live readings",
+      ev: zeroVerified ? "Zero-speed verified before intervention" : "Pending zero-speed verification",
+      st: zeroVerified ? "ok" : "muted",
+      note: (m.live_card_count || 0) > 0 ? m.live_card_count + " AI query" : "—",
+    },
+    {
+      icon: icons.search,
+      name: "Correct diagnosis",
+      ev: cleanFaultName(s.fault_scenario) + (training && training.incorrect_diagnoses > 0 ? " (" + training.incorrect_diagnoses + " retries)" : ""),
+      st: diagOk ? "ok" : (training && training.incorrect_diagnoses > 0 ? "warn" : "muted"),
+      note: r ? r.diagnosis + "/15" : (diagSec != null ? diagSec + "s" : "—"),
+    },
+    {
+      icon: icons.shield,
+      name: "Safety prerequisites",
+      ev: isolatedClean && totalErr === 0 ? "Cabinet power isolated before touch" : (totalErr > 0 ? "Unsafe attempt / approval recorded" : "Pending isolation"),
+      st: totalErr > 0 ? "bad" : (isolatedClean ? "ok" : "muted"),
+      note: r ? r.safety + "/40" : "—",
+    },
+    {
+      icon: icons.sync,
+      name: "Verified repair",
+      ev: completeEvent ? "Fault cleared & production restored" : (clearedEvent ? "Fault cleared" : "Restoration pending"),
+      st: completeEvent ? "ok" : "muted",
+      note: s.recovery_time_sec != null ? formatMmSs(s.recovery_time_sec) : "—",
+    },
+  ];
+
+  const tbody = document.getElementById("ps-comp-body");
+  clear(tbody);
+  for (const row of compRows) {
+    const tr = document.createElement("tr");
+    const tdName = el("td", "ps-comp-name");
+    tdName.innerHTML = row.icon;
+    tdName.appendChild(document.createTextNode(row.name));
+    tr.appendChild(tdName);
+    tr.appendChild(el("td", "ps-comp-ev", row.ev));
+    const stSym = row.st === "ok" ? "✓" : row.st === "bad" ? "✕" : row.st === "warn" ? "!" : "—";
+    const stCls = row.st === "bad" ? "ps-comp-st bad" : row.st === "muted" ? "ps-comp-st muted" : "ps-comp-st";
+    tr.appendChild(el("td", stCls, stSym));
+    tr.appendChild(el("td", "ps-comp-note", row.note));
+    tbody.appendChild(tr);
+  }
+
+  // Horizontal 5-milestone timeline
+  const findTime = (pred) => {
+    const hit = items.find(pred);
+    return hit && hit.time ? hit.time : "";
+  };
+  const steps = [
+    { lbl: "Symptom", time: findTime((e) => e.event === "FAULT_TRIGGERED" || e.event === "SESSION_START") },
+    { lbl: "Question", time: findTime((e) => e.event === "AI_QUESTION") },
+    { lbl: "Diagnosis", time: findTime((e) => /Diagnosis confirmed/i.test(String(e.detail || "")) || e.event === "AI_PROPOSAL") },
+    { lbl: "Repair", time: findTime((e) => e.event === "FAULT_CLEARED" || e.event === "REPAIR_ATTEMPT") },
+    { lbl: "Output confirmed", time: findTime((e) => e.event === "SESSION_COMPLETE") },
+  ];
+  const track = document.getElementById("ps-timeline-track");
+  clear(track);
+  for (const st of steps) {
+    const node = el("div", "ps-step" + (st.time ? " done" : ""));
+    node.appendChild(el("div", "ps-step-dot"));
+    node.appendChild(el("div", "ps-step-lbl", st.lbl));
+    node.appendChild(el("div", "ps-step-time", st.time || "—"));
+    track.appendChild(node);
+  }
+
+  // Gaps and follow-up
+  const gapsBody = document.getElementById("ps-gaps-body");
+  clear(gapsBody);
+  const gapNotes = [];
+  if ((m.interlock_blocked_count || 0) > 0) gapNotes.push(m.interlock_blocked_count + " blocked repair attempt(s) before power off / zero speed.");
+  if ((m.unsafe_approvals || 0) > 0) gapNotes.push("Approved an unsafe engineering recommendation.");
+  if (m.adversarial_ai_step_caught === false) gapNotes.push("Rejected a valid SOP confirmation check (-30 judgment points).");
+  if (Array.isArray(s.fail_reasons) && s.fail_reasons.length) gapNotes.push("Fail flags: " + s.fail_reasons.join(", "));
+  if (Array.isArray(s.incomplete_reasons) && s.incomplete_reasons.length) gapNotes.push("Incomplete: " + s.incomplete_reasons.join(", "));
+  if (gapFlags.length) gapNotes.push("Telemetry sequence flags: " + gapFlags.join(", "));
+
+  if (gapNotes.length === 0) {
+    const emptyBox = el("div", "ps-gaps-empty");
+    emptyBox.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" stroke-width="1.8"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
+    emptyBox.appendChild(el("span", "", "No safety issues or follow-up gaps."));
+    gapsBody.appendChild(emptyBox);
+  } else {
+    const ul = el("ul", "ps-gaps-list");
+    for (const g of gapNotes) ul.appendChild(el("li", "", g));
+    gapsBody.appendChild(ul);
+  }
+
+  // Trainer comments auto-summary
+  const takeaway = buildTakeaway(s);
+  document.getElementById("ps-comments").textContent = takeaway.text;
 }
 
 function returnToLive() {

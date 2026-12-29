@@ -10,6 +10,7 @@ namespace TwinSight
         public float worldScale = .00125f;
 
         Camera xrCamera;
+        Transform originParent;
         QuestVoiceInput voiceInput;
         RectTransform assistantPanel;
         RectTransform popupRoot;
@@ -23,6 +24,7 @@ namespace TwinSight
             xrCamera = camera;
             voiceInput = voice;
             if (!xrCamera || !trainingCanvas || assistantPanel) return;
+            originParent = xrCamera.transform.parent;
 
             var assistant = voiceInput ? voiceInput.assistant : FindObjectOfType<GroqAssistantController>();
             if (assistant && assistant.safetyGate && assistant.safetyGate.assistantPanel)
@@ -36,7 +38,7 @@ namespace TwinSight
 
             var popup = new GameObject("AI Assistant Popup Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             popupRoot = popup.GetComponent<RectTransform>();
-            popupRoot.SetParent(xrCamera.transform, false);
+            popupRoot.SetParent(originParent ? originParent : xrCamera.transform, false);
             popupRoot.sizeDelta = new Vector2(540f, 400f);
             popupRoot.pivot = new Vector2(.5f, .5f);
             popupRoot.localPosition = headLocalPosition;
@@ -103,13 +105,30 @@ namespace TwinSight
             rect.sizeDelta = size;
         }
 
+        public void PresentInFrontOfCamera(float distance = 1.12f, float horizontalOffset = -0.18f, float verticalOffset = 0.02f)
+        {
+            if (!popupRoot || !xrCamera) return;
+            Vector3 flatForward = Vector3.ProjectOnPlane(xrCamera.transform.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 0.0001f) flatForward = Vector3.forward;
+            flatForward.Normalize();
+            Vector3 flatRight = Vector3.Cross(Vector3.up, flatForward).normalized;
+            popupRoot.position = xrCamera.transform.position + flatForward * distance + flatRight * horizontalOffset + Vector3.up * verticalOffset;
+            popupRoot.rotation = Quaternion.LookRotation(flatForward, Vector3.up);
+        }
+
+        public void PresentForModal()
+        {
+            PresentInFrontOfCamera(1.08f, 0f, -0.02f);
+        }
+
         public void HandleXButton()
         {
             var assistant = voiceInput ? voiceInput.assistant : null;
-            bool voiceAllowed = assistant == null || assistant.TranscribeAvailable;
+            bool voiceAllowed = voiceInput ? voiceInput.IsVoiceAvailable : (assistant == null || assistant.TranscribeAvailable);
             if (!IsVisible)
             {
-                // Open silently first so VR users can operate presets without immediately recording!
+                // Open comfortably in world space in front of the operator without head-locking.
+                PresentInFrontOfCamera(1.12f, -0.18f, 0.02f);
                 if (assistantPanel) assistantPanel.gameObject.SetActive(true);
                 if (assistant)
                 {
@@ -123,7 +142,11 @@ namespace TwinSight
             else if (assistant) assistant.SetStatus("AI · VOICE DISABLED — point + trigger a VR preset");
         }
 
-        public void ShowPreview() { if (assistantPanel) assistantPanel.gameObject.SetActive(true); }
+        public void ShowPreview()
+        {
+            PresentInFrontOfCamera(1.12f, -0.18f, 0.02f);
+            if (assistantPanel) assistantPanel.gameObject.SetActive(true);
+        }
 
         public void Hide()
         {

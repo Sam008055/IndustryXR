@@ -30,6 +30,7 @@ namespace TwinSight
         public float moveSpeed = 1.6f;
         public float turnSpeed = 65f;
         public float deadZone = .15f;
+        public float machineInteractDistance = 6f;
 
         InputDevice head;
         InputDevice leftController;
@@ -37,9 +38,18 @@ namespace TwinSight
         bool xrActive;
         bool voiceButtonWasPressed;
         bool closeButtonWasPressed;
-        bool triggerWasPressed;
+        bool toggleLaserWasPressed;
+        bool interactWasPressed;
+        bool uiConfirmWasPressed;
+        bool selectionModeEnabled = true;
         LineRenderer uiRay;
         Transform uiCursor;
+        Renderer uiCursorRenderer;
+        Button hoveredButton;
+        MachineInteractable activeControllerPart;
+        float heldPartDistance;
+        MachineSimulation cachedMachine;
+        SafetyGateUi cachedSafety;
 
         void Start()
         {
@@ -116,6 +126,11 @@ namespace TwinSight
             if (closePressed && !closeButtonWasPressed && assistantPopup) assistantPopup.Hide();
             closeButtonWasPressed = closePressed;
 
+            bool bButton;
+            bool bPressed = rightController.isValid && rightController.TryGetFeatureValue(CommonUsages.secondaryButton, out bButton) && bButton;
+            if (bPressed && !toggleLaserWasPressed) selectionModeEnabled = !selectionModeEnabled;
+            toggleLaserWasPressed = bPressed;
+
             UpdateRightControllerUiPointer();
         }
 
@@ -128,23 +143,70 @@ namespace TwinSight
                 !rightController.TryGetFeatureValue(CommonUsages.deviceRotation, out localRot) ||
                 !originRoot)
             {
+                ReleaseHeldControllerPart(Vector3.zero);
+                ClearHoveredButton();
                 if (uiRay) uiRay.enabled = false;
                 if (uiCursor) uiCursor.gameObject.SetActive(false);
-                triggerWasPressed = false;
+                interactWasPressed = false;
+                uiConfirmWasPressed = false;
                 return;
             }
             Vector3 rayOrigin = originRoot.TransformPoint(localPos);
             Vector3 rayDir = (originRoot.rotation * localRot) * Vector3.forward;
 
+            if (!cachedSafety) cachedSafety = FindObjectOfType<SafetyGateUi>();
+            if (!cachedMachine) cachedMachine = FindObjectOfType<MachineSimulation>();
+
+            bool trig;
+            bool trigPressed = rightController.TryGetFeatureValue(CommonUsages.triggerButton, out trig) && trig;
+            bool grip;
+            bool gripPressed = rightController.TryGetFeatureValue(CommonUsages.gripButton, out grip) && grip;
+            bool aBtn;
+            bool aPressed = rightController.TryGetFeatureValue(CommonUsages.primaryButton, out aBtn) && aBtn;
+
+            bool interactPressed = trigPressed || gripPressed;
+            bool interactJustPressed = interactPressed && !interactWasPressed;
+            bool uiClickJustPressed = (trigPressed || aPressed) && !uiConfirmWasPressed;
+            uiConfirmWasPressed = trigPressed || aPressed;
+
+            bool modalOpen = cachedSafety && cachedSafety.ModalRoot && cachedSafety.ModalRoot.gameObject.activeInHierarchy;
+
+            if (activeControllerPart)
+            {
+                if (modalOpen || !interactPressed)
+                {
+                    ReleaseHeldControllerPart(rayOrigin + rayDir * heldPartDistance);
+                }
+                else
+                {
+                    Vector3 holdPoint = rayOrigin + rayDir * heldPartDistance;
+                    activeControllerPart.HandMove(cachedMachine, holdPoint);
+                    ShowPointerVisual(rayOrigin, holdPoint, true, new Color(.25f, 1f, .55f, .95f), new Color(.25f, 1f, .55f));
+                    interactWasPressed = true;
+                    return;
+                }
+            }
+
             Button hitBtn = null;
             Vector3 hitPoint = rayOrigin + rayDir * 2.2f;
             float bestDist = 4.5f;
 
-            var safety = FindObjectOfType<SafetyGateUi>();
             var roots = new List<Transform>();
-            if (assistantPopup && assistantPopup.PopupCanvasRoot) roots.Add(assistantPopup.PopupCanvasRoot);
-            if (trainingCanvas) roots.Add(trainingCanvas.transform);
-            if (safety && safety.ModalRoot && safety.ModalRoot.gameObject.activeInHierarchy) roots.Add(safety.ModalRoot);
+            if (modalOpen)
+            {
+                roots.Add(cachedSafety.ModalRoot);
+                bestDist = Mathf.Max(bestDist, Vector3.Distance(rayOrigin, cachedSafety.ModalRoot.position) + 2f);
+            }
+            else
+            {
+                if (assistantPopup && assistantPopup.IsVisible && assistantPopup.AssistantPanelRect)
+                    roots.Add(assistantPopup.AssistantPanelRect);
+                if (trainingCanvas)
+                {
+                    roots.Add(trainingCanvas.transform);
+                    bestDist = Mathf.Max(bestDist, Vector3.Distance(rayOrigin, trainingCanvas.transform.position) + 2f);
+                }
+            }
 
             for (int r = 0; r < roots.Count; r++)
             {
@@ -170,14 +232,72 @@ namespace TwinSight
                 }
             }
 
+            MachineInteractable hitPart = null;
+            float hitPartDist = float.MaxValue;
+            if (!modalOpen && hitBtn == null && cachedMachine)
+            {
+                RaycastHit physHit;
+                if (Physics.Raycast(rayOrigin, rayDir, out physHit, machineInteractDistance, ~0, QueryTriggerInteraction.Collide))
+                {
+                    var candidate = physHit.collider.GetComponentInParent<MachineInteractable>();
+                    if (!candidate)
+                    {
+                        var bridge = physHit.collider.GetComponentInParent<HandInteractionBridge>();
+                        if (bridge) candidate = bridge.target;
+                    }
+                    if (candidate)
+                    {
+                        hitPart = candidate;
+                        hitPartDist = physHit.distance;
+                        hitPoint = physHit.point;
+                    }
+                }
+            }
+
+            UpdateHoveredButton(hitBtn);
+
+            bool panelVisible = modalOpen || (assistantPopup && assistantPopup.IsVisible);
             if (hitBtn != null)
             {
-                EnsureUiRayVisual();
-                uiRay.enabled = true;
-                uiRay.SetPosition(0, rayOrigin);
-                uiRay.SetPosition(1, hitPoint);
-                uiCursor.gameObject.SetActive(true);
-                uiCursor.position = hitPoint;
+                ShowPointerVisual(rayOrigin, hitPoint, true, new Color(.22f, 1f, .88f, .95f), new Color(1f, .88f, .25f));
+                if (uiClickJustPressed)
+                {
+                    var ev = new PointerEventData(EventSystem.current);
+                    ExecuteEvents.Execute(hitBtn.gameObject, ev, ExecuteEvents.pointerClickHandler);
+                }
+            }
+            else if (hitPart != null)
+            {
+                ShowPointerVisual(rayOrigin, hitPoint, true, new Color(1f, .78f, .24f, .9f), new Color(1f, .86f, .3f));
+                if (interactJustPressed)
+                {
+                    activeControllerPart = hitPart;
+                    heldPartDistance = hitPartDist;
+                    activeControllerPart.HandBegin(cachedMachine, hitPoint);
+                }
+            }
+            else if (selectionModeEnabled || panelVisible)
+            {
+                Vector3 idleEnd = rayOrigin + rayDir * 2.0f;
+                for (int r = 0; r < roots.Count; r++)
+                {
+                    if (!roots[r] || !roots[r].gameObject.activeInHierarchy) continue;
+                    var rt = roots[r] as RectTransform;
+                    if (!rt) continue;
+                    Plane p = new Plane(rt.forward, rt.position);
+                    float enter;
+                    if (p.Raycast(new Ray(rayOrigin, rayDir), out enter) && enter > 0.05f && enter < bestDist)
+                    {
+                        Vector3 wh = rayOrigin + rayDir * enter;
+                        Vector3 lh = rt.InverseTransformPoint(wh);
+                        if (rt.rect.Contains(new Vector2(lh.x, lh.y)))
+                        {
+                            bestDist = enter;
+                            idleEnd = wh;
+                        }
+                    }
+                }
+                ShowPointerVisual(rayOrigin, idleEnd, true, new Color(.45f, .85f, .95f, .42f), new Color(.65f, .92f, 1f));
             }
             else
             {
@@ -185,14 +305,46 @@ namespace TwinSight
                 if (uiCursor) uiCursor.gameObject.SetActive(false);
             }
 
-            bool trig;
-            bool trigPressed = rightController.TryGetFeatureValue(CommonUsages.triggerButton, out trig) && trig;
-            if (trigPressed && !triggerWasPressed && hitBtn != null)
+            interactWasPressed = interactPressed;
+        }
+
+        void ReleaseHeldControllerPart(Vector3 releasePoint)
+        {
+            if (!activeControllerPart) return;
+            activeControllerPart.HandEnd(cachedMachine, releasePoint);
+            activeControllerPart = null;
+        }
+
+        void UpdateHoveredButton(Button next)
+        {
+            if (hoveredButton == next) return;
+            if (hoveredButton && EventSystem.current)
+                ExecuteEvents.Execute(hoveredButton.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerExitHandler);
+            hoveredButton = next;
+            if (hoveredButton && EventSystem.current)
+                ExecuteEvents.Execute(hoveredButton.gameObject, new PointerEventData(EventSystem.current), ExecuteEvents.pointerEnterHandler);
+        }
+
+        void ClearHoveredButton()
+        {
+            UpdateHoveredButton(null);
+        }
+
+        void ShowPointerVisual(Vector3 start, Vector3 end, bool showCursor, Color rayColor, Color cursorColor)
+        {
+            EnsureUiRayVisual();
+            uiRay.enabled = true;
+            uiRay.startColor = rayColor;
+            uiRay.endColor = rayColor;
+            uiRay.SetPosition(0, start);
+            uiRay.SetPosition(1, end);
+            uiCursor.gameObject.SetActive(showCursor);
+            if (showCursor)
             {
-                var ev = new PointerEventData(EventSystem.current);
-                ExecuteEvents.Execute(hitBtn.gameObject, ev, ExecuteEvents.pointerClickHandler);
+                uiCursor.position = end;
+                if (uiCursorRenderer && uiCursorRenderer.material)
+                    uiCursorRenderer.material.color = cursorColor;
             }
-            triggerWasPressed = trigPressed;
         }
 
         void EnsureUiRayVisual()
@@ -211,9 +363,10 @@ namespace TwinSight
             var dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             dot.name = "VR UI Pointer Cursor";
             dot.transform.SetParent(transform, false);
-            dot.transform.localScale = Vector3.one * 0.012f;
+            dot.transform.localScale = Vector3.one * 0.015f;
             Destroy(dot.GetComponent<Collider>());
-            dot.GetComponent<Renderer>().material = new Material(Shader.Find("Sprites/Default")) { color = new Color(1f, .85f, .3f) };
+            uiCursorRenderer = dot.GetComponent<Renderer>();
+            uiCursorRenderer.material = new Material(Shader.Find("Sprites/Default")) { color = new Color(1f, .85f, .3f) };
             uiCursor = dot.transform;
         }
 

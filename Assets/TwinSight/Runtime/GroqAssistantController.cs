@@ -51,6 +51,7 @@ namespace TwinSight
         public bool AgnesConfigured { get; private set; }
         public bool TranscribeAvailable { get; private set; }
         public bool InstructorAvailable { get; private set; }
+        public bool TtsAvailable { get; private set; }
         public string LastOrigin { get; private set; } = "";
         public string LastValidation { get; private set; } = "";
         public string LastReason { get; private set; } = "";
@@ -95,6 +96,10 @@ namespace TwinSight
             public string transcribeUpstream;
             public bool transcribeVerified;
             public string transcribeReason;
+            public bool tts;
+            public string ttsProvider;
+            public string ttsSpeaker;
+            public bool ttsAutoLanguage;
         }
 
         [Serializable]
@@ -250,6 +255,7 @@ namespace TwinSight
         sealed class TranscriptionResponse
         {
             public string text;
+            public string language_code;
             public string error;
         }
 
@@ -315,11 +321,15 @@ namespace TwinSight
                 }
             }
 
-            // Reset local conversational context when session or fault instance switches.
+            // Reset local conversational context only when an actual session or fault instance switches.
+            // Keep general-qa matching RequestV2Instructor so idle Q&A never self-cancels on the next frame.
             if (telemetry)
             {
-                string curSid = telemetry.CurrentSessionId ?? "";
-                string curFid = telemetry.ActiveFaultInstanceId ?? "";
+                string curSid = !string.IsNullOrEmpty(telemetry.CurrentSessionId) ? telemetry.CurrentSessionId : "general-qa";
+                bool faultActiveNow = faults && !string.IsNullOrEmpty(faults.ActiveFaultId);
+                string curFid = faultActiveNow && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId)
+                    ? telemetry.ActiveFaultInstanceId
+                    : "general-qa";
                 if ((!string.IsNullOrEmpty(lastInstructorSessionId) && curSid != lastInstructorSessionId) ||
                     (!string.IsNullOrEmpty(lastInstructorFaultInstId) && curFid != lastInstructorFaultInstId))
                 {
@@ -466,16 +476,20 @@ namespace TwinSight
                         AgnesConfigured = parsed.agnesConfigured;
                         TranscribeAvailable = parsed.capabilities != null && parsed.capabilities.transcribe;
                         InstructorAvailable = parsed.capabilities != null && parsed.capabilities.instructor;
-                        bool nativeVoice = voiceInput && voiceInput.IsNativeSttAvailable;
-                        string voiceLabel = nativeVoice
-                            ? "Quest inbuilt STT"
-                            : (!TranscribeAvailable
-                                ? "off (501)"
-                                : (parsed.capabilities.transcribeVerified ? "Whisper verified" : "Whisper proxy (unverified)"));
+                        TtsAvailable = parsed.capabilities != null && parsed.capabilities.tts;
+                        string ttsLabel = TtsAvailable
+                            ? "Sarvam (" + (parsed.capabilities.ttsSpeaker ?? "auto") + ")"
+                            : "off";
+                        bool useGatewayStt = TranscribeAvailable && (!voiceInput || voiceInput.preferGatewayTranscribe || !voiceInput.IsNativeSttAvailable);
+                        string voiceLabel = useGatewayStt
+                            ? (parsed.capabilities != null && parsed.capabilities.transcribeMode == "sarvam_stt"
+                                ? "Sarvam STT (auto lang)"
+                                : (parsed.capabilities != null && parsed.capabilities.transcribeVerified ? "Whisper verified" : "Whisper proxy"))
+                            : (voiceInput && voiceInput.IsNativeSttAvailable ? "Quest inbuilt STT" : "off (501)");
                         if (!AgnesConfigured)
-                            SetStatus("AI · KEY NOT SET (static guide active · voice: " + voiceLabel + ")");
+                            SetStatus("AI · KEY NOT SET (static guide active · voice: " + voiceLabel + " · tts: " + ttsLabel + ")");
                         else
-                            SetStatus("AI · READY (" + (parsed.model ?? "agnes") + " · voice: " + voiceLabel + ")");
+                            SetStatus("AI · READY (" + (parsed.model ?? "agnes") + " · voice: " + voiceLabel + " · tts: " + ttsLabel + ")");
                     }
                     yield break;
                 }

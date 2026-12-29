@@ -12,9 +12,11 @@ namespace TwinSight
         public GroqAssistantController assistant;
         public int sampleRate = 16000;
         public int maximumSeconds = 15;
-        [Tooltip("Use Meta Quest / Android inbuilt SpeechRecognizer when available instead of gateway /transcribe.")]
+        [Tooltip("Prefer Vercel gateway /transcribe (Sarvam saaras:v4 / Whisper with auto language detect) before Android SpeechRecognizer.")]
+        public bool preferGatewayTranscribe = true;
+        [Tooltip("Use Meta Quest / Android inbuilt SpeechRecognizer as fallback when gateway /transcribe is unavailable.")]
         public bool preferNativeQuestStt = true;
-        [Tooltip("BCP-47 language tag passed to inbuilt SpeechRecognizer.")]
+        [Tooltip("BCP-47 language tag passed to inbuilt SpeechRecognizer fallback.")]
         public string languageTag = "en-US";
 
         AudioClip recording;
@@ -234,7 +236,8 @@ namespace TwinSight
                 }
             }
 
-            if (preferNativeQuestStt && IsNativeSttAvailable)
+            bool canUseGateway = preferGatewayTranscribe && assistant && assistant.TranscribeAvailable;
+            if (!canUseGateway && preferNativeQuestStt && IsNativeSttAvailable)
             {
                 StartNativeListening();
                 yield break;
@@ -389,13 +392,18 @@ namespace TwinSight
             string reason = DescribeSpeechError(error);
             DiagLastMicStatus = "Native STT error " + error + " (" + reason + ")";
             Debug.LogWarning("[IXR-DIAG][VOICE] " + DiagLastMicStatus);
-            // If Horizon OS blocks or lacks the SpeechRecognizer service (client/server/permission-like service error),
-            // disable native STT for this session so the next tap uses /transcribe if available.
-            if (error == 4 || error == 5 || error == 10 || error == 11)
+            // If Horizon OS blocks or times out Meta's cloud SpeechRecognizer service,
+            // disable native STT for this session so Whisper /transcribe takes over cleanly.
+            if (error == 1 || error == 2 || error == 4 || error == 5 || error == 10 || error == 11)
             {
                 IsNativeSttAvailable = false;
                 if (assistant && assistant.TranscribeAvailable)
                 {
+                    if (error == 1 || error == 2)
+                    {
+                        assistant.SetStatus("QUEST STT TIMED OUT — PRESS X AGAIN FOR WHISPER VOICE");
+                        return;
+                    }
                     StartCoroutine(BeginRecording(++recordingGeneration));
                     return;
                 }

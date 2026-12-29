@@ -1097,7 +1097,7 @@ namespace TwinSight
                 int liveRev = machine ? machine.StateRevision : sentRev;
                 string liveFaultId = faults ? faults.ActiveFaultId : sentFaultId;
                 string liveSession = telemetry && !string.IsNullOrEmpty(telemetry.CurrentSessionId) ? telemetry.CurrentSessionId : sessionId;
-                string liveFaultInst = telemetry && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId) ? telemetry.ActiveFaultInstanceId : faultInstId;
+                string liveFaultInst = ResolveLiveFaultInstanceId(liveFaultId, faultInstId);
                 bool stale =
                     (!string.IsNullOrEmpty(parsed.requestId) && parsed.requestId != reqId) ||
                     (!string.IsNullOrEmpty(parsed.sessionId) && parsed.sessionId != liveSession) ||
@@ -1366,7 +1366,7 @@ namespace TwinSight
                 int liveRev = machine ? machine.StateRevision : sentRev;
                 string liveFaultId = faults ? faults.ActiveFaultId : sentFaultId;
                 string liveSession = telemetry && !string.IsNullOrEmpty(telemetry.CurrentSessionId) ? telemetry.CurrentSessionId : sessionId;
-                string liveFaultInst = telemetry && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId) ? telemetry.ActiveFaultInstanceId : faultInstId;
+                string liveFaultInst = ResolveLiveFaultInstanceId(liveFaultId, faultInstId);
                 bool stale =
                     (!string.IsNullOrEmpty(parsed.requestId) && parsed.requestId != reqId) ||
                     (!string.IsNullOrEmpty(parsed.sessionId) && parsed.sessionId != liveSession) ||
@@ -1491,6 +1491,14 @@ namespace TwinSight
                 SetResult("AI · " + LastOrigin.ToUpperInvariant(), answer);
                 if (speechOutput && myGen == requestGeneration) speechOutput.Speak(answer);
             }
+        }
+
+        string ResolveLiveFaultInstanceId(string liveFaultId, string sentFallback)
+        {
+            if (string.IsNullOrEmpty(liveFaultId)) return "general-qa";
+            return telemetry && !string.IsNullOrEmpty(telemetry.ActiveFaultInstanceId)
+                ? telemetry.ActiveFaultInstanceId
+                : sentFallback;
         }
 
         public void ShowGateFeedback(string message, bool good)

@@ -26,7 +26,7 @@ namespace TwinSight.Editor
     {
         const string ScenePath = "Assets/TwinSight/Scenes/BulankotronLab.unity";
         const string OutputPath = "Build/TwinSightQuest.apk";
-        const string DefaultGatewayUrl = "http://localhost:8787";
+        const string DefaultGatewayUrl = "https://twinsight-ai-proxy.vercel.app";
         // Placeholder baked when IXR_GATEWAY_URL is not set. Clearly invalid
         // so a mis-built APK fails loudly (telemetry no-ops) instead of
         // silently posting to localhost on the headset.
@@ -78,8 +78,8 @@ namespace TwinSight.Editor
             string gatewayUrl = (System.Environment.GetEnvironmentVariable("IXR_GATEWAY_URL") ?? "").Trim();
             if (gatewayUrl.Length == 0)
             {
-                gatewayUrl = PlaceholderGatewayUrl;
-                Debug.LogWarning("TwinSightQuestApk: IXR_GATEWAY_URL not set - baking placeholder '" + gatewayUrl + "'. Telemetry/safety-gate reporting will no-op until a real gateway URL is provided. The VR simulation itself works offline.");
+                gatewayUrl = DefaultGatewayUrl;
+                Debug.Log("TwinSightQuestApk: IXR_GATEWAY_URL not set - using default proxy URL '" + gatewayUrl + "'.");
             }
 
             // The project's active build target is already Android (set in
